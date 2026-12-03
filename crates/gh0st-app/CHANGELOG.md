@@ -40,9 +40,8 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
   `GH0ST_EDIT_OTHER` (3).
 - 2026-12-03: a name too long for the selected row of a list, an app list
   or a menu slides once to show its end, then rests on its ellipsis. Off
-  with animations. For drawing of your own: `BakedFont::draw_slid`, and
-  `Metrics::marquee_px_s`, and `caret_mid_w`, `caret_over` and
-  `caret_under` for a caret inside text.
+  with animations. For drawing of your own: `BakedFont::draw_slid` and
+  `Metrics::marquee_px_s`.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 

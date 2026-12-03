@@ -923,12 +923,10 @@ pub fn find_bar(
     }
     let field = Rect::new(tx, r.y + 1, keys_x - QUERY_GAP - tx, r.h - 1);
     let f = t.f.body;
-    if cursor < query.len() {
-        let win = caret_window(f, query, cursor, field.w - mid_room(t));
-        text_with_caret(c, t, f, field, query, win, cursor);
-        return;
-    }
-    let at = if f.measure(query) > field.w {
+    let at = if cursor < query.len() {
+        let win = caret_window(f, query, cursor, field.w - caret_room(t));
+        text_with_caret(c, t, f, field, query, win, cursor)
+    } else if f.measure(query) > field.w {
         // Typing goes on at the end, so a long query shows its tail.
         let tail = tail_fit(f, query, field.w - f.measure("\u{2026}"));
         let x = text_in(c, f, field, "\u{2026}", t.c.fg);
@@ -943,30 +941,30 @@ pub fn find_bar(
     caret(c, t, at, top, h, true);
 }
 
-/// Draws the part of `s` that `win` shows in `r`, and the caret inside it
-/// at byte `at`: in the gap before that letter, with the rest 2 px over so
-/// a letter with no room on its left doesn't touch it.
-fn text_with_caret(c: &mut Canvas, t: &Theme, f: Font, r: Rect, s: &str, win: Window, at: usize) {
+/// Draws the part of `s` that `win` shows in `r`, moving the rest over to
+/// make room for the caret at byte `at`. Returns the caret's x.
+fn text_with_caret(
+    c: &mut Canvas,
+    t: &Theme,
+    f: Font,
+    r: Rect,
+    s: &str,
+    win: Window,
+    at: usize,
+) -> i32 {
     let lead = if win.lead { "\u{2026}" } else { "" };
     let trail = if win.trail { "\u{2026}" } else { "" };
     let at = at.clamp(win.start, win.end);
     let x = text_in(c, f, r, &format!("{lead}{}", &s[win.start..at]), t.c.fg);
-    let rest = Rect::new(x + mid_room(t), r.y, r.right() - x - mid_room(t), r.h);
+    let after = x + caret_room(t);
+    let rest = Rect::new(after, r.y, r.right() - after, r.h);
     text_in(c, f, rest, &format!("{}{trail}", &s[at..win.end]), t.c.fg);
-    mid_caret(c, t, f, r, x);
+    x + t.m.caret_gap
 }
 
-/// What a caret inside text moves the rest over by.
-fn mid_room(t: &Theme) -> i32 {
-    t.m.caret_mid_w + 1
-}
-
-/// A caret between two letters or dots at `x`, past them over and under.
-fn mid_caret(c: &mut Canvas, t: &Theme, f: Font, r: Rect, x: i32) {
-    let base = r.y + (r.h + f.cap()) / 2;
-    let top = base - f.cap() - t.m.caret_over;
-    let h = f.cap() + t.m.caret_over + t.m.caret_under;
-    c.fill(Rect::new(x, top, t.m.caret_mid_w, h), t.c.accent);
+/// The width a caret inside text takes: the caret and a gap each side.
+fn caret_room(t: &Theme) -> i32 {
+    2 * t.m.caret_gap + t.m.caret_w
 }
 
 /// The part of a line a field shows, `start..end` in bytes, so its caret
@@ -1942,14 +1940,10 @@ pub fn text_field(
         text_in(c, f, words, placeholder, t.c.muted);
         inner.x + t.m.caret_gap
     } else if masked {
-        match masked_dots(c, t, f, inner, text, cursor) {
-            Some(x) => x,
-            None => return,
-        }
+        masked_dots(c, t, inner, text, cursor)
     } else if let Some(b) = cursor.filter(|&b| b < text.len()) {
-        let win = caret_window(f, text, b, inner.w - mid_room(t));
-        text_with_caret(c, t, f, inner, text, win, b);
-        return;
+        let win = caret_window(f, text, b, inner.w - caret_room(t));
+        text_with_caret(c, t, f, inner, text, win, b)
     } else if cursor.is_some() && f.measure(text) > inner.w {
         // Typing goes on at the end, so a long text shows its tail.
         let tail = tail_fit(f, text, inner.w - f.measure("\u{2026}"));
@@ -1962,17 +1956,10 @@ pub fn text_field(
     }
 }
 
-/// A password's dots, as many as fit. At the end the last dots show and
-/// the end caret's x returns; inside, the dots around the caret, which is
-/// drawn here between two of them.
-fn masked_dots(
-    c: &mut Canvas,
-    t: &Theme,
-    f: Font,
-    r: Rect,
-    text: &str,
-    cursor: Option<usize>,
-) -> Option<i32> {
+/// A password's dots, as many as fit, and the caret's x. At the end the
+/// last dots show; inside, the dots around the caret, which stands in the
+/// gap between two of them.
+fn masked_dots(c: &mut Canvas, t: &Theme, r: Rect, text: &str, cursor: Option<usize>) -> i32 {
     const PITCH: i32 = 8;
     let all = text.chars().count();
     let before = cursor.map_or(all, |b| text[..b.min(text.len())].chars().count());
@@ -1986,7 +1973,7 @@ fn masked_dots(
             dot(c, x);
             x += PITCH;
         }
-        return Some(x + t.m.caret_gap);
+        return x + t.m.caret_gap;
     }
     let n = all.min((r.w / PITCH).max(1) as usize);
     // Keep a third of the dots before the caret, as text does.
@@ -1995,9 +1982,7 @@ fn masked_dots(
         dot(c, r.x + PITCH * i);
     }
     // A dot takes 6 px of its pitch: the caret stands in the 2 px after.
-    let k = (before - start) as i32;
-    mid_caret(c, t, f, r, r.x + PITCH * k - 1);
-    None
+    r.x + PITCH * (before - start) as i32 - 2
 }
 
 /// The longest end of `s` that fits in `w`.
@@ -2776,25 +2761,19 @@ mod tests {
     #[test]
     fn a_masked_caret_stands_clear_of_its_dots_and_in_view() {
         let t = Theme::default();
-        let f = t.f.body;
         let r = Rect::new(8, 0, 120, 22);
         let pw = "x".repeat(40);
         let mut c = Canvas::new(160, 22);
-        let end = masked_dots(&mut c, &t, f, r, &pw, None);
-        assert_eq!(end, Some(r.x + 8 * 15 + t.m.caret_gap), "the last 15 dots");
+        let end = masked_dots(&mut c, &t, r, &pw, None);
+        assert_eq!(end, r.x + 8 * 15 + t.m.caret_gap, "the last 15 dots");
         for at in 0..pw.len() {
             let mut c = Canvas::new(160, 22);
-            assert_eq!(masked_dots(&mut c, &t, f, r, &pw, Some(at)), None);
-            // One clear column of caret through the dots' row, inside the box.
-            let row: Vec<i32> = (0..160).filter(|&x| c.get(x, 11) == t.c.accent).collect();
-            assert_eq!(row.len(), t.m.caret_mid_w as usize, "{at}: {row:?}");
-            let x = row[0];
-            assert!(x >= r.x - 1 && x < r.right(), "{at}");
-            // At most a dot's soft edge beside it, never its core.
-            assert!(
-                c.get(x - 1, 11) != t.c.fg && c.get(x + 1, 11) != t.c.fg,
-                "{at}"
-            );
+            let x = masked_dots(&mut c, &t, r, &pw, Some(at));
+            assert!(x >= r.x - 2 && x + t.m.caret_w <= r.right(), "{at}");
+            // At most a dot's soft edge under the caret, never its core.
+            for col in x..x + t.m.caret_w {
+                assert!(c.get(col, 11) != t.c.fg, "{at} at {col}");
+            }
         }
     }
 
