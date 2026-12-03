@@ -927,8 +927,9 @@ impl Home {
     }
 
     /// A key may change what is selected: a long name starts from rest.
-    pub fn reset_marquee(&self) {
-        self.marquee.reset();
+    /// True when one was sliding, so home must draw again.
+    pub fn reset_marquee(&self) -> bool {
+        self.marquee.reset()
     }
 
     /// When the next animation frame is due, if anything moves.
@@ -963,7 +964,8 @@ impl Home {
             let old = c.set_clip(widgets::body(t));
             // A long name slides once the selection rests and nothing
             // covers home.
-            let still = self.animations && self.anim.is_none() && !self.covered;
+            let glides = self.anim.is_some_and(|a| !a.done(now));
+            let still = self.animations && !glides && !self.covered;
             let slide = still.then_some(&self.marquee);
             self.marquee.begin(now);
             match self.layout {
@@ -1816,6 +1818,26 @@ mod tests {
         off.set_animations(false);
         frame(&off, 1000);
         assert_eq!(off.marquee_at(), None, "animations off");
+    }
+
+    #[test]
+    fn a_name_reached_by_a_glide_slides_once_it_lands() {
+        for layout in [Layout::List, Layout::Row] {
+            let mut h = home(&["Clock", LONG], layout);
+            frame(&h, 1000);
+            h.reset_marquee();
+            match layout {
+                Layout::Row => h.move_row(1, 1000),
+                _ => h.move_by(0, 1, 1000),
+            }
+            let mut now = 1000;
+            while let Some(at) = h.next_frame(now) {
+                now = at.max(now + 1);
+                frame(&h, now);
+                h.settle(now);
+            }
+            assert!(h.marquee_at().is_some(), "{layout:?}: the last frame asks");
+        }
     }
 
     #[test]

@@ -110,9 +110,12 @@ impl Marquee {
     }
 
     /// Forgets the label: it starts from rest the next time it is drawn.
-    pub fn reset(&self) {
+    /// True when one was sliding: draw again, or it stops part way.
+    pub fn reset(&self) -> bool {
+        let moving = self.next.get().is_some();
         self.label.set(None);
         self.next.set(None);
+        moving
     }
 }
 
@@ -173,7 +176,7 @@ mod tests {
         assert!(m.take_due(6000));
         assert_eq!(m.next_at(), None, "taken");
         m.begin(7000);
-        assert_eq!(m.offset(&t, "a long name", r, 60), 30);
+        assert_eq!(m.offset(&t, "a long name", r, 60), t.m.marquee_px_s);
         m.end();
         m.begin(7100);
         assert_eq!(m.offset(&t, "another", r, 60), 0, "a new label rests");
@@ -189,6 +192,11 @@ mod tests {
         assert_eq!(m.offset(&t, "another", r, 60), 0);
         assert_eq!(m.offset(&t, "a second list's", beside, 60), 0);
         m.end();
-        assert_eq!(m.next_at(), Some(8300 + 34), "the first label's next pixel");
+        // A pixel comes sooner than a frame may.
+        assert_eq!(
+            m.next_at(),
+            Some(8300 + FRAME_MS),
+            "the first label's next step"
+        );
     }
 }

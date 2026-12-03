@@ -94,8 +94,9 @@ impl LineEdit {
     }
 
     fn fits(&self, c: char) -> bool {
+        // A count only when there is a limit: `set` types a char at a time.
         self.text.len() + c.len_utf8() <= self.max_bytes
-            && self.text.chars().count() < self.max_chars
+            && (self.max_chars == usize::MAX || self.text.chars().count() < self.max_chars)
     }
 
     /// Types `c` at the caret. False when the line is full.

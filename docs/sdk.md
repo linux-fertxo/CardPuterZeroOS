@@ -312,8 +312,8 @@ never keeps a timer to animate an idle screen.
 The SDK animates one thing of its own: a name too long for the selected row
 of a list, an app list or a menu slides once to show its end, then rests on
 its ellipsis. Its wakes end with it. It runs only in front, with nothing
-over the page and `gh0st.animations` on, and starts again when a key or the
-pointer moves.
+over the page and `gh0st.animations` on, and starts again after a key press
+or a click.
 
 `cx.hold_screen(true)` stops frames until `cx.hold_screen(false)`, and with
 them the clock's and battery's wakes. It is for a page whose screen another

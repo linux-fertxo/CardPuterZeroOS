@@ -404,6 +404,7 @@ impl Runtime {
     }
 
     pub fn start(&mut self, now: u64) {
+        self.now = now;
         self.bar.refresh(self.h24(), now);
         self.call(0, now, |p, cx| p.start(cx));
         let files = std::mem::take(&mut self.files);
@@ -883,8 +884,8 @@ impl Runtime {
     /// same path keys take.
     pub fn pointer(&mut self, kind: PointerKind, x: i32, y: i32, touch: bool, now: u64) {
         self.now = now;
-        if kind != PointerKind::Move {
-            self.marquee.reset();
+        if kind != PointerKind::Move && self.marquee.reset() {
+            self.dirty = true;
         }
         let covered =
             !matches!(self.overlay, Overlay::None) || self.busy.as_ref().is_some_and(|b| b.shown);
@@ -1417,8 +1418,8 @@ impl Runtime {
     pub fn raw_key(&mut self, code: u16, value: i32, now: u64) {
         self.now = now;
         // A key may change what is selected: a long label starts from rest.
-        if value == 1 {
-            self.marquee.reset();
+        if value == 1 && self.marquee.reset() {
+            self.dirty = true;
         }
         let raw = self.stack.last().is_some_and(|p| p.raw_keys());
         self.kb.set_repeat_all(raw);
@@ -1613,7 +1614,7 @@ impl Runtime {
                 }
             }
             _ => {
-                if let Some(s) = key_sound(k) {
+                if let Some(s) = key_sound(k, typing) {
                     self.sound(s);
                 }
                 self.call(top, now, |p, cx| p.key(k, cx));
@@ -2703,9 +2704,12 @@ fn drain(w: &mut WatchEntry) {
 }
 
 /// The sound a page key makes on its own: a move, or a choice.
-fn key_sound(k: Key) -> Option<Sound> {
+/// While typing, Left and Right move the caret, which is silent, as in
+/// the shell's fields.
+fn key_sound(k: Key, typing: bool) -> Option<Sound> {
     match k {
-        Key::Up | Key::Down | Key::Left | Key::Right => Some(Sound::Move),
+        Key::Up | Key::Down => Some(Sound::Move),
+        Key::Left | Key::Right if !typing => Some(Sound::Move),
         Key::Enter => Some(Sound::Select),
         _ => None,
     }

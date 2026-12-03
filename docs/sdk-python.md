@@ -168,7 +168,8 @@ class Prefs(g.Page):
 
 A page with a `Field` returns True from `typing` while it has focus,
 passes it keys, and draws it with `ui.field`. `field.key(key)` returns
-`Edit.SUBMIT` on Enter.
+`Edit.SUBMIT` on Enter, and `Edit.OTHER` for a key that only moved the
+caret: stop there, or a list under a search moves too.
 
 ```python
 def rename(self, cx: g.Cx, step: g.Step) -> None:

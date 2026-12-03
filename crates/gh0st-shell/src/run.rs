@@ -4321,8 +4321,8 @@ impl Shell {
         if self.bye.is_some() {
             return;
         }
-        if k.state == State::Press {
-            self.home.reset_marquee();
+        if k.state == State::Press && self.home.reset_marquee() {
+            self.dirty = true;
         }
         // The key that woke the screen or closed a banner does nothing
         // more: not its repeats, not its release.
@@ -4794,6 +4794,9 @@ impl Shell {
         // Input, as a key is: the dark waits, and a dim screen comes back.
         self.last_input = now;
         self.undim();
+        if e.kind != PointerKind::Move && self.home.reset_marquee() {
+            self.dirty = true;
+        }
         if e.cursor {
             self.cursor.to(e.x, e.y);
         }
@@ -6516,8 +6519,6 @@ impl Shell {
         if self.screen != Screen::Switcher {
             self.switcher.cancel_hold();
         }
-        self.home
-            .set_covered(self.home_menu.is_some() || self.lock_slide.is_some());
         if self.full_flush {
             // Back from an app, the dark or the lock: a long name slides
             // again.
@@ -6526,6 +6527,11 @@ impl Shell {
         let start = Instant::now();
         let t = self.t;
         let now = rt::now_ms();
+        // The lock's last frame is home's first still one: it may slide.
+        let sliding = self.lock_slide.as_ref().is_some_and(|s| !s.anim.done(now));
+        let card = self.low.warning() != Warning::None;
+        self.home
+            .set_covered(self.home_menu.is_some() || sliding || card);
         let clock = self.clock.clone();
         let cards = self.cards();
         let dock: Vec<Visual> = cards

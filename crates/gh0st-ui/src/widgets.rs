@@ -943,7 +943,7 @@ pub fn find_bar(
 
 /// The width a caret inside a line takes: the caret and a gap each side.
 fn caret_room(t: &Theme) -> i32 {
-    2 * t.m.caret_gap + t.m.caret_w
+    2 * t.m.caret_split + t.m.caret_w
 }
 
 /// Draws the part of `s` that `win` shows in `r`, opening room for the
@@ -964,7 +964,7 @@ fn split_at_caret(
     let after = x + caret_room(t);
     let rest = Rect::new(after, r.y, r.right() - after, r.h);
     text_in(c, f, rest, &format!("{}{trail}", &s[at..win.end]), t.c.fg);
-    x + t.m.caret_gap
+    x + t.m.caret_split
 }
 
 /// The part of a line a field shows, `start..end` in bytes, so its caret
@@ -1638,7 +1638,7 @@ fn row_body(
     match row.trailing {
         Trailing::None => {}
         Trailing::Chevron => {
-            right = chevron(c, right, r, muted);
+            right = chevron(c, right, r, muted) - 4;
         }
         Trailing::Value(v) => {
             right = value_right(c, t.f.small, right, r, v, muted, value_max(right)) - 8;
@@ -1940,21 +1940,7 @@ pub fn text_field(
         text_in(c, f, words, placeholder, t.c.muted);
         inner.x + t.m.caret_gap
     } else if masked {
-        // As many dots as fit: a long password doesn't run off the field.
-        let all = text.chars().count();
-        let n = all.min((inner.w / 8).max(0) as usize);
-        let mut x = inner.x;
-        for _ in 0..n {
-            c.circle(x as f32 + 3.0, (r.y + r.h / 2) as f32, 2.5, t.c.fg);
-            x += 8;
-        }
-        // The shown dots are the last ones.
-        let before = cursor.map_or(all, |b| text[..b.min(text.len())].chars().count());
-        match before.saturating_sub(all - n) {
-            i if i >= n => x + t.m.caret_gap,
-            // In the gap between two dots.
-            i => inner.x + 8 * i as i32 - 1 - t.m.caret_w / 2,
-        }
+        masked_dots(c, t, inner, text, cursor)
     } else if let Some(b) = cursor.filter(|&b| b < text.len()) {
         let win = caret_window(f, text, b, inner.w - caret_room(t));
         split_at_caret(c, t, f, inner, text, win, b)
@@ -1968,6 +1954,44 @@ pub fn text_field(
     if cursor.is_some() {
         caret(c, t, at, r.y + 5, r.h - 10, true);
     }
+}
+
+/// A password's dots, as many as fit, and the caret's x. At the end the
+/// last dots show; inside, the dots around the caret, with room for it.
+fn masked_dots(c: &mut Canvas, t: &Theme, r: Rect, text: &str, cursor: Option<usize>) -> i32 {
+    const PITCH: i32 = 8;
+    let all = text.chars().count();
+    let before = cursor.map_or(all, |b| text[..b.min(text.len())].chars().count());
+    let dot = |c: &mut Canvas, x: i32| {
+        c.circle(x as f32 + 3.0, (r.y + r.h / 2) as f32, 2.5, t.c.fg);
+    };
+    if before >= all {
+        let n = all.min((r.w / PITCH).max(0) as usize);
+        let mut x = r.x;
+        for _ in 0..n {
+            dot(c, x);
+            x += PITCH;
+        }
+        return x + t.m.caret_gap;
+    }
+    let n = all.min(((r.w - caret_room(t)) / PITCH).max(1) as usize);
+    // Keep a third of the dots before the caret, as text does.
+    let start = (all - n).min(before.saturating_sub(n / 3));
+    let k = (before - start) as i32;
+    // A dot is 6 px of its pitch: the caret stands clear of the last one.
+    let at = match k {
+        0 => r.x + t.m.caret_split,
+        k => r.x + PITCH * k - 2 + t.m.caret_split,
+    };
+    for i in 0..n as i32 {
+        let x = if i < k {
+            r.x + PITCH * i
+        } else {
+            at + t.m.caret_w + t.m.caret_split + PITCH * (i - k)
+        };
+        dot(c, x);
+    }
+    at
 }
 
 /// The longest end of `s` that fits in `w`.
@@ -2740,6 +2764,28 @@ mod tests {
             let spot = search_bar_esc(&t);
             assert_eq!((spot.x, spot.right()), (drawn.x, drawn.right()));
             assert!(spot.y <= drawn.y && spot.bottom() >= drawn.bottom());
+        }
+    }
+
+    #[test]
+    fn a_masked_caret_stands_clear_of_its_dots_and_in_view() {
+        let t = Theme::default();
+        let r = Rect::new(8, 0, 120, 22);
+        let pw = "x".repeat(40);
+        let mut c = Canvas::new(160, 22);
+        let end = masked_dots(&mut c, &t, r, &pw, None);
+        assert_eq!(end, r.x + 8 * 15 + t.m.caret_gap, "the last 15 dots");
+        for at in 0..pw.len() {
+            let mut c = Canvas::new(160, 22);
+            let x = masked_dots(&mut c, &t, r, &pw, Some(at));
+            assert!(
+                x >= r.x + t.m.caret_split && x + t.m.caret_w <= r.right(),
+                "{at}"
+            );
+            // Nothing drawn on the caret or the room around it.
+            for col in x - t.m.caret_split..x + t.m.caret_w + t.m.caret_split {
+                assert_eq!(c.get(col, 11), Canvas::new(1, 1).get(0, 0), "{at} at {col}");
+            }
         }
     }
 

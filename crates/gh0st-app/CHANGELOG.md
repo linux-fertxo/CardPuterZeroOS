@@ -32,12 +32,16 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
   moves. Alt on its own reaches a typing page as `Key::Other`.
 - 2026-12-03: fields have a caret: a `TextField`, a search, a form and a
   dialog's field. Left and Right move it, End takes it to the end, Delete
-  deletes after it, and typing goes in at it. These keys return
-  `Edit::Moved`, new; `TextField::caret` says where it is. In C, C++ and
-  Python they return `GH0ST_EDIT_OTHER`, as before.
+  deletes after it, and typing goes in at it. `TextField::caret` says
+  where it is. A change in behaviour: these keys returned `None` and now
+  return `Edit::Moved`, new, so a page that passed `None` on to a list
+  must stop at `Moved` (the Search example in `docs/sdk.md`). In C, C++
+  and Python they returned `GH0ST_EDIT_NONE` and now return
+  `GH0ST_EDIT_OTHER` (3).
 - 2026-12-03: a name too long for the selected row of a list, an app list
   or a menu slides once to show its end, then rests on its ellipsis. Off
-  with animations. No new item.
+  with animations. For drawing of your own: `BakedFont::draw_slid`, and
+  `Metrics::marquee_px_s` and `Metrics::caret_split`.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 

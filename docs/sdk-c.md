@@ -261,7 +261,9 @@ A row points at its strings until `ui.list` returns. `gh0st_ui_apps` and
 
 A page with a `gh0st_field` returns true from `typing` while it has
 focus, passes it keys with `gh0st_field_key`, and draws it with
-`gh0st_ui_field`. `GH0ST_EDIT_SUBMIT` is Enter.
+`gh0st_ui_field`. `GH0ST_EDIT_SUBMIT` is Enter. `GH0ST_EDIT_OTHER` is a
+key that moved the caret and left the text as it was: Left, Right, End,
+or Delete at the end. Stop there, or a list under a search moves too.
 
 A dialog is a card over the page. Fill a `gh0st_dialog` and ask:
 

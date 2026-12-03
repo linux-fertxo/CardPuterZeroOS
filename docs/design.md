@@ -429,7 +429,7 @@ size.
 A card over the page. The content behind it dims; the bars do not. It has a
 title in Body strong and a body. Esc and Enter are named in key pills, inside
 the card or in the hint bar while a field has focus. Other actions are chips.
-A field too long for the card shows its end, where typing goes on.
+A field too long for the card shows the part around its caret.
 
 ![A dialog that loses data](design/19-dialog-danger.png)
 

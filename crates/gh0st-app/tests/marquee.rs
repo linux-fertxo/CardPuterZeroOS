@@ -66,6 +66,18 @@ fn a_long_name_slides_once_then_rests() {
 }
 
 #[test]
+fn a_key_mid_slide_puts_the_name_back_at_rest() {
+    let mut d = start(LONG, true);
+    let rest = pixels(&mut d);
+    d.wait(2000);
+    assert_ne!(pixels(&mut d), rest, "sliding");
+    d.keys("shift");
+    assert!(d.frame_due(), "a frame puts it back");
+    assert_eq!(pixels(&mut d), rest, "not stopped part way");
+    assert!(d.idle_wakes(20_000) >= 3, "and it slides again");
+}
+
+#[test]
 fn a_short_list_never_wakes_for_it() {
     let mut d = start(SHORT, true);
     let mut off = start(SHORT, false);
