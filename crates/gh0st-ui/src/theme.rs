@@ -306,6 +306,9 @@ pub struct Metrics {
     /// The caret where text goes: its width, and its gap after typed text.
     pub caret_w: i32,
     pub caret_gap: i32,
+    /// How fast a label too long for the selected row slides to show its
+    /// end, in px a second.
+    pub marquee_px_s: i32,
     /// The least room a find bar leaves its query: keys that would take
     /// it stay off the bar.
     pub find_query_w: i32,
@@ -1316,6 +1319,7 @@ pub const CARDPUTER: Metrics = Metrics {
     scrollbar_w: 4,
     caret_w: 2,
     caret_gap: 1,
+    marquee_px_s: 30,
     find_query_w: 64,
     field_h: 22,
     field_label_h: 17,

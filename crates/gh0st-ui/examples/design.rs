@@ -211,7 +211,14 @@ fn settings(t: &Theme, sel: usize, slots: Slots) -> Canvas {
     widgets::status_bar(&mut c, t, &top("settings", "Settings"));
     let (area, _) = widgets::rows_area(t, t.m.row_h);
     for (i, rw) in settings_rows(t).iter().enumerate() {
-        widgets::list_row(&mut c, t, rows_from(t, area.y, t.m.row_h, i), rw, i == sel);
+        widgets::list_row(
+            &mut c,
+            t,
+            rows_from(t, area.y, t.m.row_h, i),
+            rw,
+            i == sel,
+            None,
+        );
     }
     widgets::scrollbar(&mut c, t, area, 0, 5, 9);
     widgets::action_bar(&mut c, t, &slots);
@@ -472,7 +479,7 @@ fn rows_a(t: &Theme) -> Canvas {
         ),
     ];
     for (i, rw) in rows.iter().enumerate() {
-        widgets::list_row(&mut c, t, rows_from(t, y, h, i), rw, false);
+        widgets::list_row(&mut c, t, rows_from(t, y, h, i), rw, false, None);
     }
     widgets::disabled_row(
         &mut c,
@@ -483,7 +490,7 @@ fn rows_a(t: &Theme) -> Canvas {
         "needs a cable",
     );
     let forget = row("trash-2", t.c.critical, "Forget network", Trailing::Armed);
-    widgets::list_row(&mut c, t, rows_from(t, y, h, 4), &forget, true);
+    widgets::list_row(&mut c, t, rows_from(t, y, h, 4), &forget, true, None);
     let slots = [
         NONE,
         NONE,
@@ -519,6 +526,7 @@ fn rows_b(t: &Theme) -> Canvas {
         &home,
         note,
         true,
+        None,
     );
     y += t.m.app_row_h + 2;
     widgets::section(&mut c, t, Rect::new(6, y, 300, 15), "Nearby");
@@ -541,8 +549,15 @@ fn rows_b(t: &Theme) -> Canvas {
             secure: false,
         },
     );
-    widgets::list_row(&mut c, t, rows_from(t, y, t.m.row_h, 0), &office, false);
-    widgets::list_row(&mut c, t, rows_from(t, y, t.m.row_h, 1), &cafe, false);
+    widgets::list_row(
+        &mut c,
+        t,
+        rows_from(t, y, t.m.row_h, 0),
+        &office,
+        false,
+        None,
+    );
+    widgets::list_row(&mut c, t, rows_from(t, y, t.m.row_h, 1), &cafe, false, None);
     let (area, _) = widgets::rows_area(t, t.m.row_h);
     widgets::scrollbar(&mut c, t, area, 0, 4, 7);
     let slots = [
@@ -573,6 +588,7 @@ fn picker(t: &Theme) -> Canvas {
             r,
             &row("palette", t.c.icon_tint("palette"), name, tr),
             i == 1,
+            None,
         );
     }
     widgets::action_bar(&mut c, t, &[NONE, NONE, NONE, NONE, menu()]);
@@ -631,7 +647,7 @@ fn wifi_behind(c: &mut Canvas, t: &Theme) {
                 secure: true,
             },
         );
-        widgets::list_row(c, t, rows_from(t, area.y, t.m.row_h, i), &rw, i == 1);
+        widgets::list_row(c, t, rows_from(t, area.y, t.m.row_h, i), &rw, i == 1, None);
     }
 }
 
@@ -741,7 +757,17 @@ fn app_menu(t: &Theme) -> Canvas {
         ),
     ];
     for (i, (rw, k)) in rows.iter().enumerate() {
-        widgets::menu_row(&mut c, t, Rect::new(x, y, w, 22), rw, k, kw, i == 0, false);
+        widgets::menu_row(
+            &mut c,
+            t,
+            Rect::new(x, y, w, 22),
+            rw,
+            k,
+            kw,
+            i == 0,
+            false,
+            None,
+        );
         y += 22;
     }
     widgets::section(&mut c, t, Rect::new(x, y, w, 15), "App");
@@ -761,6 +787,7 @@ fn app_menu(t: &Theme) -> Canvas {
         kw,
         false,
         false,
+        None,
     );
     y += 22;
     let close = row("circle-x", t.c.critical, "Close app", Trailing::None);
@@ -773,6 +800,7 @@ fn app_menu(t: &Theme) -> Canvas {
         kw,
         false,
         false,
+        None,
     );
     let slots = [NONE, NONE, NONE, NONE, l("menu", "", Look::On)];
     widgets::action_bar(&mut c, t, &slots);
@@ -841,7 +869,14 @@ fn notes_first(t: &Theme) -> Canvas {
     let (area, _) = widgets::rows_area(t, t.m.row_h);
     for (i, (s, v)) in NOTES.iter().enumerate() {
         let rw = row("pencil", t.c.icon_tint("pencil"), s, Trailing::Value(v));
-        widgets::list_row(&mut c, t, rows_from(t, area.y, t.m.row_h, i), &rw, i == 0);
+        widgets::list_row(
+            &mut c,
+            t,
+            rows_from(t, area.y, t.m.row_h, i),
+            &rw,
+            i == 0,
+            None,
+        );
     }
     widgets::action_bar(&mut c, t, &[NONE, NONE, n("plus", "New"), NONE, menu()]);
     c
@@ -1048,7 +1083,15 @@ fn find(t: &Theme) -> Canvas {
     ];
     for (i, (ic, s, v)) in hits.iter().enumerate() {
         let r = rows_from(t, 46, t.m.app_row_h, i);
-        widgets::note_row(&mut c, t, r, &row(ic, a, s, Trailing::None), v, i == 0);
+        widgets::note_row(
+            &mut c,
+            t,
+            r,
+            &row(ic, a, s, Trailing::None),
+            v,
+            i == 0,
+            None,
+        );
     }
     let r = rows_from(t, 46 + 2 * t.m.app_row_h, t.m.row_h, 0);
     widgets::list_row(
@@ -1062,6 +1105,7 @@ fn find(t: &Theme) -> Canvas {
             Trailing::None,
         ),
         false,
+        None,
     );
     let h = hints(&[("Esc", "cancel"), ("Enter", "open")]);
     widgets::hint_bar(&mut c, t, &h, Some(HELP));

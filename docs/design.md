@@ -168,6 +168,10 @@ given an S-curve on coverage, so stems keep a hard core with a thin fringe.
 
 Terminus is a cell 8 px wide, wider than Inter at 15 px. A note in a
 message wraps; a value that does not fit its row ends in an ellipsis.
+A name too long for the selected row slides once: still for a second,
+then on until its end shows, a pause, and back to the ellipsis. It stops
+there and wakes nothing more. Notes, values and grid tiles keep their
+ellipsis, and nothing slides with animations off.
 
 ## Icons
 

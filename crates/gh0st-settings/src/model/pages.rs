@@ -2603,7 +2603,7 @@ mod tests {
         let ink = |w: i32, row: &Row| {
             let mut c = Canvas::new(w, t.m.row_h);
             c.fill(c.bounds(), t.c.bg);
-            widgets::list_row(&mut c, &t, Rect::new(0, 0, w, t.m.row_h), row, false);
+            widgets::list_row(&mut c, &t, Rect::new(0, 0, w, t.m.row_h), row, false, None);
             let mut n = 0;
             for y in 0..t.m.row_h {
                 for x in 0..w {

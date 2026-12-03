@@ -254,7 +254,7 @@ fn u_available_list(t: &Theme) -> Canvas {
     ];
     for (i, (rw, note)) in rows.iter().enumerate() {
         let r = rows_from(t, y, t.m.app_row_h, i);
-        widgets::note_row(&mut c, t, r, rw, note, false);
+        widgets::note_row(&mut c, t, r, rw, note, false, None);
     }
     widgets::action_bar(
         &mut c,
@@ -478,6 +478,7 @@ fn u_list(t: &Theme) -> Canvas {
             rw,
             note,
             i == 0,
+            None,
         );
     }
     y += 2 * t.m.app_row_h + 2;
@@ -491,6 +492,7 @@ fn u_list(t: &Theme) -> Canvas {
         &s,
         "3.5.1-1 → 3.5.1-1+deb13u1",
         false,
+        None,
     );
     let (area, _) = widgets::rows_area(t, t.m.row_h);
     widgets::scrollbar(&mut c, t, area, 0, 4, 12);
@@ -569,7 +571,17 @@ fn u_menu(t: &Theme) -> Canvas {
         ),
     ];
     for (i, (rw, k)) in rows.iter().enumerate() {
-        widgets::menu_row(&mut c, t, Rect::new(x, y, w, 22), rw, k, kw, i == 0, false);
+        widgets::menu_row(
+            &mut c,
+            t,
+            Rect::new(x, y, w, 22),
+            rw,
+            k,
+            kw,
+            i == 0,
+            false,
+            None,
+        );
         y += 22;
     }
     let _ = y;
@@ -586,7 +598,14 @@ fn settings_list(t: &Theme, status: &Status, rows: &[Row], sel: usize, slots: Sl
     widgets::status_bar(&mut c, t, status);
     let (area, fit) = widgets::rows_area(t, t.m.row_h);
     for (i, rw) in rows.iter().take(fit).enumerate() {
-        widgets::list_row(&mut c, t, rows_from(t, area.y, t.m.row_h, i), rw, i == sel);
+        widgets::list_row(
+            &mut c,
+            t,
+            rows_from(t, area.y, t.m.row_h, i),
+            rw,
+            i == sel,
+            None,
+        );
     }
     widgets::scrollbar(&mut c, t, area, 0, fit.min(rows.len()), rows.len());
     widgets::action_bar(&mut c, t, &slots);
@@ -930,7 +949,7 @@ fn n_panel(t: &Theme, sel: usize, held: Option<u8>) -> Canvas {
         let tint = if i == 1 { t.c.tints[3] } else { t.c.accent };
         let unread = i == 0;
         let rw = row(nt.icon, tint, nt.title, Trailing::Value(nt.age));
-        widgets::note_row(&mut c, t, r, &rw, nt.note, i == sel);
+        widgets::note_row(&mut c, t, r, &rw, nt.note, i == sel, None);
         if unread {
             c.circle((r.right() - 4) as f32, (r.y + 6) as f32, 2.5, t.c.accent);
         }
@@ -1004,6 +1023,7 @@ fn n_home_menu(t: &Theme) -> Canvas {
             kw,
             i == 0,
             false,
+            None,
         );
         y += 22;
     }

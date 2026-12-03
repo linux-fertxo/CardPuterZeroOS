@@ -2197,6 +2197,9 @@ impl Shell {
                 (shell && self.screen == Screen::Home)
                     .then(|| self.power.as_ref().and_then(Power::hold_at))
                     .flatten(),
+                (shell && self.screen == Screen::Home && self.power.is_none())
+                    .then(|| self.home.marquee_at())
+                    .flatten(),
                 self.dark_at(),
                 self.dim_at(),
                 (shell && self.screen == Screen::Locked)
@@ -2604,6 +2607,9 @@ impl Shell {
         }
         if self.screen == Screen::Home {
             self.power_tick(now);
+            if self.home.marquee_due(now) {
+                self.dirty = true;
+            }
         }
         // Any wake while something moves draws the next frame.
         if self.next_frame(now).is_some() {
@@ -4314,6 +4320,9 @@ impl Shell {
     fn on_key(&mut self, k: Key, now: u64) {
         if self.bye.is_some() {
             return;
+        }
+        if k.state == State::Press {
+            self.home.reset_marquee();
         }
         // The key that woke the screen or closed a banner does nothing
         // more: not its repeats, not its release.
@@ -6506,6 +6515,13 @@ impl Shell {
         }
         if self.screen != Screen::Switcher {
             self.switcher.cancel_hold();
+        }
+        self.home
+            .set_covered(self.home_menu.is_some() || self.lock_slide.is_some());
+        if self.full_flush {
+            // Back from an app, the dark or the lock: a long name slides
+            // again.
+            self.home.reset_marquee();
         }
         let start = Instant::now();
         let t = self.t;

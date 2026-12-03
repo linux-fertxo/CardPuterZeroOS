@@ -35,6 +35,9 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
   deletes after it, and typing goes in at it. These keys return
   `Edit::Moved`, new; `TextField::caret` says where it is. In C, C++ and
   Python they return `GH0ST_EDIT_OTHER`, as before.
+- 2026-12-03: a name too long for the selected row of a list, an app list
+  or a menu slides once to show its end, then rests on its ellipsis. Off
+  with animations. No new item.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 

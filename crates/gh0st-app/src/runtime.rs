@@ -13,6 +13,7 @@ use gh0st_core::keys::code as keys_code;
 use gh0st_core::keys::{Keyboard, State};
 use gh0st_core::sound::Sound;
 use gh0st_core::{battery, child, job, rt, status};
+use gh0st_ui::marquee::Marquee;
 use gh0st_ui::theme::Tone;
 use gh0st_ui::widgets::{self, Battery, Hint, Look, Net, Status};
 use gh0st_ui::{Canvas, Rect, Theme, theme};
@@ -240,6 +241,10 @@ pub(crate) struct Runtime {
     adopted: Vec<(i32, usize)>,
     /// When the last frame was drawn, for [`Page::frame_ms`].
     pub last_frame: u64,
+    /// The time of the latest event, for what a frame draws over time.
+    now: u64,
+    /// The selected row's label, sliding once when it is too long.
+    marquee: Marquee,
     /// The shell has another app or itself in front: draw nothing, and
     /// keep no deadline that only the screen needs.
     pub paused: bool,
@@ -341,6 +346,8 @@ impl Runtime {
             watches: Vec::new(),
             adopted: Vec::new(),
             last_frame: 0,
+            now: 0,
+            marquee: Marquee::default(),
             paused: false,
             net_behind: false,
             link: None,
@@ -875,6 +882,10 @@ impl Runtime {
     /// first, then it acts as the keys for that spot would, through the
     /// same path keys take.
     pub fn pointer(&mut self, kind: PointerKind, x: i32, y: i32, touch: bool, now: u64) {
+        self.now = now;
+        if kind != PointerKind::Move {
+            self.marquee.reset();
+        }
         let covered =
             !matches!(self.overlay, Overlay::None) || self.busy.as_ref().is_some_and(|b| b.shown);
         if kind == PointerKind::Move {
@@ -1404,6 +1415,11 @@ impl Runtime {
 
     /// One evdev key event.
     pub fn raw_key(&mut self, code: u16, value: i32, now: u64) {
+        self.now = now;
+        // A key may change what is selected: a long label starts from rest.
+        if value == 1 {
+            self.marquee.reset();
+        }
         let raw = self.stack.last().is_some_and(|p| p.raw_keys());
         self.kb.set_repeat_all(raw);
         if let Some(k) = self.kb.event(code, value, now) {
@@ -2077,6 +2093,8 @@ impl Runtime {
         self.paused = false;
         self.s.paused = false;
         self.dirty = true;
+        // A long label slides again, from rest.
+        self.marquee.reset();
         self.tell_front(true, now);
         if std::mem::take(&mut self.net_behind) {
             self.network_changed(now);
@@ -2180,11 +2198,16 @@ impl Runtime {
             battery,
             (!self.pending.is_empty()).then_some(0),
             (self.dirty && draws).then(|| self.frame_at()),
+            self.marquee.next_at().filter(|_| draws),
         ]))
     }
 
     /// Fires what is due at `now`.
     pub fn tick(&mut self, now: u64) {
+        self.now = now;
+        if self.marquee.take_due(now) {
+            self.dirty = true;
+        }
         self.repeat(now);
         if !self.pending.is_empty() {
             self.reap(now);
@@ -2290,9 +2313,16 @@ impl Runtime {
         let mut area = bars.content(&t);
         let detail = page.detail();
         let detail_r = detail_rect(&t, &mut area, detail.len());
+        // A long label slides on the page while nothing covers it, and in
+        // the menu while it shows; never with animations off.
+        let busy = self.busy.as_ref().is_some_and(|b| b.shown);
+        let slides = self.s.settings.config().animations() && !busy;
+        let open = matches!(self.overlay, Overlay::None);
+        let slide = |on: bool| (slides && on).then_some(&self.marquee);
+        self.marquee.begin(self.now);
         {
             self.hits.clear();
-            let mut ui = Ui::new(&mut self.canvas, &t, &mut self.hits, area);
+            let mut ui = Ui::new(&mut self.canvas, &t, &mut self.hits, area, slide(open));
             gh0st_ui::lint::area(Some(area));
             page.draw(&mut ui);
             gh0st_ui::lint::area(None);
@@ -2307,16 +2337,16 @@ impl Runtime {
         let panel_h = (t.m.height - t.m.hint_h - area.y).min(area.h);
         let panel = Rect::new(area.x, area.y, area.w, panel_h);
         // Under a cover the page takes no pointer: only what the cover marks.
-        let busy = self.busy.as_ref().is_some_and(|b| b.shown);
-        if busy || !matches!(self.overlay, Overlay::None) {
+        if busy || !open {
             self.hits.clear();
         }
         match &self.overlay {
             Overlay::None => {}
-            Overlay::Menu(m) => m.draw(&mut self.canvas, &t, panel, &mut self.hits),
+            Overlay::Menu(m) => m.draw(&mut self.canvas, &t, panel, &mut self.hits, slide(true)),
             Overlay::Help(s) => s.draw(&mut self.canvas, &t, panel),
             Overlay::Dialog { d, .. } => d.draw_marked(&mut self.canvas, &t, area, &mut self.hits),
         }
+        self.marquee.end();
         if let Some(b) = self.busy.as_ref().filter(|b| b.shown) {
             widgets::busy(&mut self.canvas, &t, area, &b.text, b.phase);
         }

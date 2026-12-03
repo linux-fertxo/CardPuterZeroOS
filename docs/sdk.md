@@ -309,6 +309,12 @@ After every event the SDK calls `draw` and compares the frame with the last
 one. Only rows that changed go over SPI. A page never asks for a redraw and
 never keeps a timer to animate an idle screen.
 
+The SDK animates one thing of its own: a name too long for the selected row
+of a list, an app list or a menu slides once to show its end, then rests on
+its ellipsis. Its wakes end with it. It runs only in front, with nothing
+over the page and `gh0st.animations` on, and starts again when a key or the
+pointer moves.
+
 `cx.hold_screen(true)` stops frames until `cx.hold_screen(false)`, and with
 them the clock's and battery's wakes. It is for a page whose screen another
 program paints, or whose text is mid-change. Taken back, the screen is drawn

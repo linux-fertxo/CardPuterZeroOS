@@ -8,6 +8,7 @@ use crate::hit::{HitMap, Scroller, Target};
 use crate::list::{List, Row, Scroll, Trail};
 use gh0st_ui::font::Font;
 use gh0st_ui::icon::{self, IconSize};
+use gh0st_ui::marquee::Marquee;
 use gh0st_ui::text::wrap;
 use gh0st_ui::theme::Tone;
 use gh0st_ui::widgets::{self, Trailing, Visual};
@@ -19,10 +20,19 @@ pub struct Ui<'a> {
     hits: &'a mut HitMap,
     area: Rect,
     y: i32,
+    /// Where the selected row's label slides when it is too long: the
+    /// runtime's, while nothing covers the page.
+    slide: Option<&'a Marquee>,
 }
 
 impl<'a> Ui<'a> {
-    pub(crate) fn new(c: &'a mut Canvas, t: &'a Theme, hits: &'a mut HitMap, area: Rect) -> Ui<'a> {
+    pub(crate) fn new(
+        c: &'a mut Canvas,
+        t: &'a Theme,
+        hits: &'a mut HitMap,
+        area: Rect,
+        slide: Option<&'a Marquee>,
+    ) -> Ui<'a> {
         c.set_clip(area);
         c.fill(area, t.c.bg);
         Ui {
@@ -31,6 +41,7 @@ impl<'a> Ui<'a> {
             hits,
             area,
             y: area.y + t.m.margin_v,
+            slide,
         }
     }
 
@@ -170,6 +181,7 @@ impl<'a> Ui<'a> {
                 hits: &mut *self.hits,
                 area: r,
                 y: r.y + self.t.m.margin_v,
+                slide: self.slide,
             };
             f(&mut sub)
         };
@@ -433,10 +445,11 @@ impl<'a> Ui<'a> {
                 label: row.label,
                 trailing,
             };
+            let slide = self.slide;
             match row.note {
-                Some(note) => widgets::note_row(self.c, t, r, &w_row, note, selected),
-                None if row.plain => widgets::plain_row(self.c, t, r, &w_row, selected),
-                None => widgets::list_row(self.c, t, r, &w_row, selected),
+                Some(note) => widgets::note_row(self.c, t, r, &w_row, note, selected, slide),
+                None if row.plain => widgets::plain_row(self.c, t, r, &w_row, selected, slide),
+                None => widgets::list_row(self.c, t, r, &w_row, selected, slide),
             }
         }
         let track = Rect::new(x, top, w, visible as i32 * row_h);
@@ -503,7 +516,7 @@ impl<'a> Ui<'a> {
                     at: list.selected(),
                 },
             );
-            widgets::app_row(self.c, t, r, item, i == list.selected());
+            widgets::app_row(self.c, t, r, item, i == list.selected(), self.slide);
         }
         let track = Rect::new(x, top, w, visible as i32 * row_h);
         widgets::scrollbar(self.c, t, track, first, visible, items.len());

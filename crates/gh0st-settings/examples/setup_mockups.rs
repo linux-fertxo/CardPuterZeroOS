@@ -166,7 +166,7 @@ fn rows(c: &mut Canvas, t: &Theme, y: i32, items: &[Row], selected: usize) {
             r.w + 2 * (r.x - t.m.margin),
             h,
         );
-        widgets::list_row(c, t, rr, it, i == selected);
+        widgets::list_row(c, t, rr, it, i == selected, None);
     }
     if items.len() > fit {
         let area = Rect::new(t.m.margin, y, r.w, fit as i32 * h);

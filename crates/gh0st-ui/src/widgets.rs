@@ -9,6 +9,7 @@ use crate::font::Font;
 use crate::geom::Rect;
 use crate::icon::{self, IconSize};
 use crate::image::Image;
+use crate::marquee::Marquee;
 use crate::theme::{self, Theme, Tone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1243,15 +1244,31 @@ fn pin_mark(c: &mut Canvas, t: &Theme, right: i32, y: i32, selected: bool) {
 
 /// One home list row: badge, name, a second line when there is one, and a
 /// pin mark when pinned.
-pub fn app_row(c: &mut Canvas, t: &Theme, r: Rect, item: &AppItem, selected: bool) {
+/// Given `slide`, a name too long slides once while selected.
+pub fn app_row(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    item: &AppItem,
+    selected: bool,
+    slide: Option<&Marquee>,
+) {
     if selected {
         selection(c, t, r);
     }
-    app_row_content(c, t, r, item, selected);
+    app_row_content(c, t, r, item, selected, slide);
 }
 
 /// A list row without its selection frame.
-pub fn app_row_content(c: &mut Canvas, t: &Theme, r: Rect, item: &AppItem, selected: bool) {
+pub fn app_row_content(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    item: &AppItem,
+    selected: bool,
+    slide: Option<&Marquee>,
+) {
+    let slide = slide.filter(|_| selected);
     let b = t.m.badge_small;
     let br = Rect::new(r.x + 6, r.y + (r.h - b) / 2, b, b);
     badge(c, t, br, &item.visual, selected);
@@ -1269,10 +1286,11 @@ pub fn app_row_content(c: &mut Canvas, t: &Theme, r: Rect, item: &AppItem, selec
     let name = if selected { t.f.body_bold } else { t.f.body };
     let col = if selected { t.c.fg } else { soft(t) };
     if item.note.is_empty() {
-        text_in(c, name, Rect::new(x, r.y, right - x, r.h), item.label, col);
+        let lr = Rect::new(x, r.y, right - x, r.h);
+        label(c, t, name, lr, item.label, col, slide);
     } else {
         let (y1, y2) = two_lines(t, r, name);
-        name.draw_elided(c, x, y1, item.label, right - x, col);
+        label_at(c, t, name, (x, y1, right - x), item.label, col, slide);
         t.f.small
             .draw_elided(c, x, y2, item.note, right - x, t.c.muted);
     }
@@ -1400,17 +1418,31 @@ pub struct Row<'a> {
 }
 
 /// A settings row. A bar on the left marks the selection, so dense lists stay
-/// calm.
-pub fn list_row(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool) {
+/// calm. Given `slide`, a label too long slides once while selected.
+pub fn list_row(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    row: &Row,
+    selected: bool,
+    slide: Option<&Marquee>,
+) {
     if selected {
         row_selection(c, t, r);
     }
-    row_body(c, t, r, row, selected, false, true);
+    row_body(c, t, r, row, (selected, slide), false, true);
 }
 
 /// A row whose icon stands alone in its tint, with no tile behind it: for
 /// long lists of files, where a tile on every row is noise.
-pub fn plain_row(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool) {
+pub fn plain_row(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    row: &Row,
+    selected: bool,
+    slide: Option<&Marquee>,
+) {
     if selected {
         row_selection(c, t, r);
     }
@@ -1425,7 +1457,7 @@ pub fn plain_row(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool) 
         icon: row.icon.map(|_| ""),
         ..*row
     };
-    row_body(c, t, r, &body, selected, false, true);
+    row_body(c, t, r, &body, (selected, slide), false, true);
 }
 
 /// A selected row: `surface` standing on a 1 px foot.
@@ -1459,6 +1491,7 @@ pub fn menu_row(
     keys_w: i32,
     selected: bool,
     dim: bool,
+    slide: Option<&Marquee>,
 ) {
     if selected {
         menu_selection(c, t, r);
@@ -1471,7 +1504,7 @@ pub fn menu_row(
     }
     let gap = if keys_w > 0 { keys_w + 6 } else { 0 };
     let body = Rect::new(r.x, r.y, r.w - gap, r.h);
-    row_body(c, t, body, row, selected, dim, false);
+    row_body(c, t, body, row, (selected, slide), dim, false);
 }
 
 /// How a key pill is drawn.
@@ -1574,7 +1607,18 @@ fn icon_tile(c: &mut Canvas, t: &Theme, r: Rect, name: &str, fill: Color, ink: C
 
 /// A row's icon, label and what is on its right. With `tile`, the icon
 /// sits on a lit square of its tint, as a settings row's does.
-fn row_body(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool, dim: bool, tile: bool) {
+/// `sel`: whether the row is selected, and the marquee its label may
+/// slide in then.
+fn row_body(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    row: &Row,
+    sel: (bool, Option<&Marquee>),
+    dim: bool,
+    tile: bool,
+) {
+    let (selected, slide) = (sel.0, sel.1.filter(|_| sel.0));
     let mut x = r.x + 9;
     if let Some(name) = row.icon {
         if tile {
@@ -1673,7 +1717,41 @@ fn row_body(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, selected: bool, dim: 
         (false, true) => t.c.fg,
         (false, false) => soft(t),
     };
-    text_in(c, f, Rect::new(x, r.y, right - x, r.h), row.label, col);
+    label(
+        c,
+        t,
+        f,
+        Rect::new(x, r.y, right - x, r.h),
+        row.label,
+        col,
+        slide,
+    );
+}
+
+/// A row's label in `r`, cut with an ellipsis. Given a marquee, a label
+/// too long slides once to show its end.
+fn label(c: &mut Canvas, t: &Theme, f: Font, r: Rect, s: &str, col: Color, m: Option<&Marquee>) {
+    crate::lint::text(f, r, s);
+    let y = r.y + (r.h + f.cap()) / 2;
+    label_at(c, t, f, (r.x, y, r.w), s, col, m);
+}
+
+/// [`label`] from `x` on the baseline `y`, `w` wide.
+fn label_at(
+    c: &mut Canvas,
+    t: &Theme,
+    f: Font,
+    (x, y, w): (i32, i32, i32),
+    s: &str,
+    col: Color,
+    m: Option<&Marquee>,
+) {
+    let over = f.measure(s) - w;
+    let dx = match m {
+        Some(m) if over > 0 => m.offset(t, s, Rect::new(x, y, w, 0), over),
+        _ => 0,
+    };
+    f.draw_slid(c, x, y, s, w, dx, col);
 }
 
 fn chevron(c: &mut Canvas, right: i32, r: Rect, color: Color) -> i32 {
@@ -2426,12 +2504,21 @@ pub fn disabled_row(c: &mut Canvas, t: &Theme, r: Rect, icon_name: &str, label: 
 }
 
 /// A row with a second line in Caption under its label, `app_row_h` high.
-pub fn note_row(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, note: &str, selected: bool) {
+/// Given `slide`, a label too long slides once while selected.
+pub fn note_row(
+    c: &mut Canvas,
+    t: &Theme,
+    r: Rect,
+    row: &Row,
+    note: &str,
+    selected: bool,
+    slide: Option<&Marquee>,
+) {
     if selected {
         row_selection(c, t, r);
     }
     let body = Row { label: "", ..*row };
-    row_body(c, t, r, &body, selected, false, true);
+    row_body(c, t, r, &body, (selected, None), false, true);
     let x = match row.icon {
         Some(_) => r.x + 4 + t.m.row_icon + 9,
         None => r.x + 9,
@@ -2440,7 +2527,8 @@ pub fn note_row(c: &mut Canvas, t: &Theme, r: Rect, row: &Row, note: &str, selec
     let f = if selected { t.f.body_bold } else { t.f.body };
     let col = if selected { t.c.fg } else { soft(t) };
     let (y1, y2) = two_lines(t, r, f);
-    f.draw_elided(c, x, y1, row.label, right - x, col);
+    let slide = slide.filter(|_| selected);
+    label_at(c, t, f, (x, y1, right - x), row.label, col, slide);
     t.f.small.draw_elided(c, x, y2, note, right - x, t.c.muted);
 }
 
@@ -2673,7 +2761,10 @@ mod tests {
             }
         }
         let fits = caret_window(f, "abc", 1, 200);
-        assert_eq!((fits.start, fits.end, fits.lead, fits.trail), (0, 3, false, false));
+        assert_eq!(
+            (fits.start, fits.end, fits.lead, fits.trail),
+            (0, 3, false, false)
+        );
     }
 
     #[test]

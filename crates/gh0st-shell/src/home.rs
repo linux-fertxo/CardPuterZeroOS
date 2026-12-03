@@ -22,6 +22,7 @@ use gh0st_ui::Canvas;
 use gh0st_ui::geom::Rect;
 use gh0st_ui::icon::{self, IconSize};
 use gh0st_ui::image::Image;
+use gh0st_ui::marquee::Marquee;
 use gh0st_ui::theme::Theme;
 use gh0st_ui::widgets::{self, AppItem, Status, Visual};
 use std::cell::OnceCell;
@@ -131,7 +132,17 @@ pub fn draw_menu(c: &mut Canvas, t: &Theme, rows: &[MenuRow], sel: usize, top: u
     // The chip on 8 says whose menu it is.
     for &(i, rr) in &place.rows {
         let r = &rows[i];
-        widgets::menu_row(c, t, rr, &r.row(t), r.keys, place.keys_w, i == sel, r.dim);
+        widgets::menu_row(
+            c,
+            t,
+            rr,
+            &r.row(t),
+            r.keys,
+            place.keys_w,
+            i == sel,
+            r.dim,
+            None,
+        );
     }
     if let (Some(&(_, first)), Some(&(_, last))) = (place.rows.first(), place.rows.last()) {
         let track = Rect::new(first.x, first.y, first.w, last.bottom() - first.y);
@@ -379,6 +390,10 @@ pub struct Home {
     art: (i32, i32),
     animations: bool,
     anim: Option<Anim>,
+    /// The selected name, sliding once when it is too long.
+    marquee: Marquee,
+    /// Something lies over home, such as its menu: nothing slides.
+    covered: bool,
 }
 
 impl Home {
@@ -396,6 +411,8 @@ impl Home {
             geo: Geo::new(t),
             art: art_sizes(t),
             animations: true,
+            marquee: Marquee::default(),
+            covered: false,
             anim: None,
         };
         h.refilter();
@@ -891,6 +908,29 @@ impl Home {
         self.anim = None;
     }
 
+    /// Something lies over home, such as its menu or a card: no name
+    /// slides under it.
+    pub fn set_covered(&mut self, on: bool) {
+        self.covered = on;
+    }
+
+    /// When a long name next slides. Apart from [`next_frame`]
+    /// (Home::next_frame): a slide steps a pixel at a time and needs no
+    /// paced frames.
+    pub fn marquee_at(&self) -> Option<u64> {
+        self.marquee.next_at()
+    }
+
+    /// True when a long name is due to slide, once per wake.
+    pub fn marquee_due(&self, now: u64) -> bool {
+        self.marquee.take_due(now)
+    }
+
+    /// A key may change what is selected: a long name starts from rest.
+    pub fn reset_marquee(&self) {
+        self.marquee.reset();
+    }
+
     /// When the next animation frame is due, if anything moves.
     pub fn next_frame(&self, now: u64) -> Option<u64> {
         self.anim.map(|a| a.next_frame(now))
@@ -921,11 +961,17 @@ impl Home {
             widgets::text_centre(c, t.f.body, widgets::content(t), &msg, t.c.muted);
         } else {
             let old = c.set_clip(widgets::body(t));
+            // A long name slides once the selection rests and nothing
+            // covers home.
+            let still = self.animations && self.anim.is_none() && !self.covered;
+            let slide = still.then_some(&self.marquee);
+            self.marquee.begin(now);
             match self.layout {
                 Layout::Grid => self.draw_grid(c, t, now),
-                Layout::List => self.draw_list(c, t, now),
-                Layout::Row => self.draw_row(c, t, now),
+                Layout::List => self.draw_list(c, t, now, slide),
+                Layout::Row => self.draw_row(c, t, now, slide),
             }
+            self.marquee.end();
             c.set_clip(old);
         }
         match self.mode {
@@ -1007,7 +1053,7 @@ impl Home {
     /// side, each with its name under it. Mid-slide, each card moves and
     /// grows or shrinks from one place `dir` over, and the ones leaving or
     /// arriving come from off the screen.
-    fn draw_row(&self, c: &mut Canvas, t: &Theme, now: u64) {
+    fn draw_row(&self, c: &mut Canvas, t: &Theme, now: u64, slide: Option<&Marquee>) {
         let (dir, p) = match self.anim {
             Some(
                 a @ Anim {
@@ -1052,11 +1098,18 @@ impl Home {
                 let pc = if centre { t.c.accent } else { t.c.muted };
                 icon::draw(c, "pin", IconSize::Tiny, x, y - (f.cap() + s) / 2, pc);
             }
-            f.draw_elided(c, x + pin, y, &e.name, room, col);
+            let over = f.measure(&e.name) - room;
+            let dx = match slide {
+                Some(m) if centre && over > 0 => {
+                    m.offset(t, &e.name, Rect::new(x + pin, y, room, 0), over)
+                }
+                _ => 0,
+            };
+            f.draw_slid(c, x + pin, y, &e.name, room, dx, col);
         }
     }
 
-    fn draw_list(&self, c: &mut Canvas, t: &Theme, now: u64) {
+    fn draw_list(&self, c: &mut Canvas, t: &Theme, now: u64, slide: Option<&Marquee>) {
         let to = self.frame(self.selected, self.top);
         let (frame, offset) = match self.anim {
             Some(
@@ -1091,7 +1144,8 @@ impl Home {
             let r = self.geo.row(slot);
             let r = Rect::new(r.x + dx, r.y + offset, r.w, r.h);
             let item = self.item(t, index as usize, true);
-            widgets::app_row_content(c, t, r, &item, index as usize == self.selected);
+            let selected = index as usize == self.selected;
+            widgets::app_row_content(c, t, r, &item, selected, slide);
         }
         c.set_clip(old);
         let track = self.geo.list;
@@ -1691,6 +1745,88 @@ mod tests {
         l.start_search();
         l.walk(1, 0);
         assert_eq!(l.selected, 1, "one row, not a screen");
+    }
+
+    /// Draws home at `now` and returns the frame.
+    fn frame(h: &Home, now: u64) -> Vec<u16> {
+        let t = Theme::default();
+        let mut c = Canvas::new(t.m.width, t.m.height);
+        let status = Status {
+            dock: &[],
+            front: Some(0),
+            icon: "",
+            title: "",
+            context: "",
+            tabs: &[],
+            front_tab: 0,
+            item: None,
+            clock: "9:41",
+            battery: None,
+            net: widgets::Net::None,
+            bluetooth: false,
+            notices: 0,
+        };
+        h.draw(&mut c, &t, &status, now);
+        c.pixels().to_vec()
+    }
+
+    /// The wakes a slide takes from `now`, drawing at each.
+    fn slide_wakes(h: &Home, mut now: u64) -> u32 {
+        let mut n = 0;
+        while let Some(at) = h.marquee_at() {
+            assert!(at > now && n < 400, "a wake every step, and an end");
+            now = at;
+            assert!(h.marquee_due(now));
+            frame(h, now);
+            n += 1;
+        }
+        n
+    }
+
+    const LONG: &str = "A very long name for an app that does not fit";
+
+    #[test]
+    fn a_long_selected_name_slides_once_in_the_list_and_the_row() {
+        for layout in [Layout::List, Layout::Row] {
+            let h = home(&[LONG, "Clock"], layout);
+            let rest = frame(&h, 1000);
+            assert_eq!(h.marquee_at(), Some(1000 + gh0st_ui::marquee::PAUSE_MS));
+            frame(&h, 2500);
+            assert_ne!(frame(&h, 3000), rest, "{layout:?} slides");
+            let n = slide_wakes(&h, 3000);
+            assert!(n > 2, "{layout:?}: {n}");
+            assert_eq!(frame(&h, 60_000), rest, "{layout:?} rests");
+            assert_eq!(h.marquee_at(), None, "{layout:?} wakes no more");
+        }
+    }
+
+    #[test]
+    fn a_name_that_fits_a_grid_or_a_cover_starts_nothing() {
+        let short = home(&["Clock", LONG], Layout::List);
+        frame(&short, 1000);
+        assert_eq!(short.marquee_at(), None, "the selected name fits");
+        let grid = home(&[LONG, "Clock"], Layout::Grid);
+        frame(&grid, 1000);
+        assert_eq!(grid.marquee_at(), None, "tiles never slide");
+        let mut covered = home(&[LONG, "Clock"], Layout::List);
+        covered.set_covered(true);
+        frame(&covered, 1000);
+        assert_eq!(covered.marquee_at(), None, "under a menu");
+        let mut off = home(&[LONG, "Clock"], Layout::List);
+        off.set_animations(false);
+        frame(&off, 1000);
+        assert_eq!(off.marquee_at(), None, "animations off");
+    }
+
+    #[test]
+    fn a_key_starts_the_slide_over() {
+        let h = home(&[LONG, "Clock"], Layout::List);
+        frame(&h, 1000);
+        frame(&h, 3000);
+        slide_wakes(&h, 3000);
+        h.reset_marquee();
+        frame(&h, 60_000);
+        assert_eq!(h.marquee_at(), Some(60_000 + gh0st_ui::marquee::PAUSE_MS));
     }
 
     #[test]
