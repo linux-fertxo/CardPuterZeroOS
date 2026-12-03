@@ -18,7 +18,7 @@ use crate::warm;
 use crate::watch::{Change, FileWatch};
 use gh0st_app::prelude::*;
 use gh0st_app::{Pick, PickSpec, RawKey};
-use gh0st_core::keys::{Nav, State, code};
+use gh0st_core::keys::{self, Nav, State, code};
 use gh0st_ui::cells::CellGrid;
 use gh0st_ui::color::mix;
 use gh0st_ui::theme;
@@ -2154,7 +2154,7 @@ impl Editor {
     fn hex_key(&mut self, k: &RawKey) {
         let per = self.hex_per() as i64;
         let page = per * self.rows() as i64;
-        let by = match (k.nav(true), layer(k)) {
+        let by = match (k.nav(true), keys::layered(k)) {
             (Some(Nav::Up), _) => -per,
             (Some(Nav::Down), _) => per,
             (Some(Nav::Left), _) => -1,
@@ -2202,7 +2202,7 @@ impl Editor {
             None => {}
         }
         let types = !k.fn_ && k.ch.is_some_and(|c| !c.is_control());
-        match layer(k) {
+        match keys::layered(k) {
             code::PAGEUP => self.vertical(-(self.rows() as i64 - 1), sel),
             code::PAGEDOWN => self.vertical(self.rows() as i64 - 1, sel),
             code::END => self.line_edge(true, sel),
@@ -2356,21 +2356,6 @@ impl Editor {
             cmd::COMMENT if edit_ok => self.toggle_comment(),
             _ => {}
         }
-    }
-}
-
-/// The key a press means, with Fn and a letter as the key it stands for:
-/// the device sends Fn+L as PgUp, a script sends Fn and L.
-fn layer(k: &RawKey) -> u16 {
-    if !k.fn_ {
-        return k.code;
-    }
-    match gh0st_core::keys::base_char(k.code) {
-        Some('l') => code::PAGEUP,
-        Some('m') => code::PAGEDOWN,
-        Some('n') => code::END,
-        _ if k.code == code::BACKSPACE => code::DELETE,
-        _ => k.code,
     }
 }
 

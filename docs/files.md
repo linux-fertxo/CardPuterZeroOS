@@ -51,7 +51,7 @@ not shown.
 | Enter, Right | Opens the row: a folder, an archive, or a file in its app |
 | `o` | Open with: the apps that open the file, the default first. 6 Always makes the pick the default |
 | Esc | Up a folder. Clears marks or a search first. Held 3 s, the shell closes Files |
-| Left | Up a folder |
+| Left | Up a folder. While finding, Left and Right move the caret in the query |
 | Tab | The other side |
 | Space, 4 | Marks the row and moves down |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, Cut, Paste |

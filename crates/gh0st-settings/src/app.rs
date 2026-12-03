@@ -2878,8 +2878,10 @@ impl Page for Settings {
                     self.refresh(cx);
                 }
                 Some(Edit::Submit) => self.activate(cx),
+                // A caret key: the list stays.
+                Some(_) => {}
                 // Fn+F and Fn+X move, as in any search.
-                _ => self.page_or_list_key(key, cx),
+                None => self.page_or_list_key(key, cx),
             }
             self.flush(cx);
             return;

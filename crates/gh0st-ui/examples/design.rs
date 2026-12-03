@@ -588,7 +588,7 @@ fn form(t: &Theme) -> Canvas {
             text: "alex",
             placeholder: "",
             masked: false,
-            focused: false,
+            cursor: None,
             error: None,
         },
         Field {
@@ -596,7 +596,7 @@ fn form(t: &Theme) -> Canvas {
             text: "abc",
             placeholder: "",
             masked: true,
-            focused: true,
+            cursor: Some(3),
             error: Some("Too short: 4 or more"),
         },
     ];
@@ -644,7 +644,7 @@ fn join_card(c: &mut Canvas, t: &Theme) -> Rect {
     let r = Rect::new(22, b.y + (b.h - h) / 2, t.m.width - 44, h);
     let body = widgets::card(c, t, r, title, t.c.accent);
     let fr = Rect::new(body.x, body.y, body.w, 22);
-    widgets::text_field(c, t, fr, "hunter22", true, true, "");
+    widgets::text_field(c, t, fr, "hunter22", true, Some(8), "");
     fr
 }
 
@@ -1040,7 +1040,7 @@ fn find(t: &Theme) -> Canvas {
     let mut c = frame(t);
     widgets::status_bar(&mut c, t, &sub("search", "Find", "Home"));
     let fr = Rect::new(12, 21, t.m.width - 24, 22);
-    widgets::text_field(&mut c, t, fr, "re", false, true, "");
+    widgets::text_field(&mut c, t, fr, "re", false, Some(2), "");
     let a = t.c.accent;
     let hits = [
         ("mic", "Recorder", "Sound and voice notes"),

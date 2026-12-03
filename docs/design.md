@@ -291,6 +291,9 @@ On entry it says once how Esc works.
 | 5, 6, 7 | the chips |
 | 8 | the menu |
 | f x z c, or Fn and F X Z C | up, down, left, right (letters only when not typing) |
+| Fn and Z, C in a field | the caret left, right; typing goes in at it |
+| Fn and N in a field | the caret to the end |
+| Fn and Bksp | delete after the caret |
 | Fn and L, M | page up, page down |
 | Fn and H | help: every key on this page |
 | Fn and K | switch apps |

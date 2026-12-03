@@ -848,13 +848,14 @@ pub fn corner_chip(c: &mut Canvas, t: &Theme, ch: &Chip) {
     chip(c, t, t.m.width - w / 2, top, ch, w - 2 * t.m.chip_inset);
 }
 
-/// Search replaces the hint bar: the query, a caret, and how to leave.
-pub fn search_bar(c: &mut Canvas, t: &Theme, query: &str) {
+/// Search replaces the hint bar: the query, its caret at byte `caret`,
+/// and how to leave.
+pub fn search_bar(c: &mut Canvas, t: &Theme, query: &str, caret: usize) {
     let esc = Hint {
         key: "Esc",
         label: "cancel",
     };
-    find_bar(c, t, query, &[esc], &mut |_, _| {});
+    find_bar(c, t, query, caret, &[esc], &mut |_, _| {});
 }
 
 /// Where [`search_bar`] draws "Esc cancel", so a press there can be Esc.
@@ -880,6 +881,7 @@ pub fn find_bar(
     c: &mut Canvas,
     t: &Theme,
     query: &str,
+    cursor: usize,
     keys: &[Hint],
     mark: &mut dyn FnMut(Rect, &str),
 ) {
@@ -920,24 +922,104 @@ pub fn find_bar(
     }
     let field = Rect::new(tx, r.y + 1, keys_x - QUERY_GAP - tx, r.h - 1);
     let f = t.f.body;
-    let end = if f.measure(query) > field.w {
+    let at = if cursor < query.len() {
+        let win = caret_window(f, query, cursor, field.w - caret_room(t));
+        split_at_caret(c, t, f, field, query, win, cursor)
+    } else if f.measure(query) > field.w {
         // Typing goes on at the end, so a long query shows its tail.
         let tail = tail_fit(f, query, field.w - f.measure("\u{2026}"));
         let x = text_in(c, f, field, "\u{2026}", t.c.fg);
-        text_in(
-            c,
-            f,
-            Rect::new(x, field.y, field.right() - x, field.h),
-            tail,
-            t.c.fg,
-        )
+        let rest = Rect::new(x, field.y, field.right() - x, field.h);
+        text_in(c, f, rest, tail, t.c.fg) + t.m.caret_gap
     } else {
-        text_in(c, f, field, query, t.c.fg)
+        text_in(c, f, field, query, t.c.fg) + t.m.caret_gap
     };
     // The text's height, not a taller bar's.
     let h = r.h.min(theme::CARDPUTER.hint_h) - 7;
     let top = r.y + 1 + (r.h - 1 - h) / 2;
-    caret(c, t, end + t.m.caret_gap, top, h, true);
+    caret(c, t, at, top, h, true);
+}
+
+/// The width a caret inside a line takes: the caret and a gap each side.
+fn caret_room(t: &Theme) -> i32 {
+    2 * t.m.caret_gap + t.m.caret_w
+}
+
+/// Draws the part of `s` that `win` shows in `r`, opening room for the
+/// caret at byte `at` so it touches no letter. Returns the caret's x.
+fn split_at_caret(
+    c: &mut Canvas,
+    t: &Theme,
+    f: Font,
+    r: Rect,
+    s: &str,
+    win: Window,
+    at: usize,
+) -> i32 {
+    let lead = if win.lead { "\u{2026}" } else { "" };
+    let trail = if win.trail { "\u{2026}" } else { "" };
+    let at = at.clamp(win.start, win.end);
+    let x = text_in(c, f, r, &format!("{lead}{}", &s[win.start..at]), t.c.fg);
+    let after = x + caret_room(t);
+    let rest = Rect::new(after, r.y, r.right() - after, r.h);
+    text_in(c, f, rest, &format!("{}{trail}", &s[at..win.end]), t.c.fg);
+    x + t.m.caret_gap
+}
+
+/// The part of a line a field shows, `start..end` in bytes, so its caret
+/// stays in view. `lead` and `trail` say an ellipsis stands for what is
+/// cut before and after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub start: usize,
+    pub end: usize,
+    pub lead: bool,
+    pub trail: bool,
+}
+
+/// Which part of `s` fits `w` with the caret at byte `caret` in view. With
+/// the caret at the end it is the tail, as typing wants. Further in, the
+/// caret keeps a third of the width before it, to read what Backspace
+/// takes.
+pub fn caret_window(f: Font, s: &str, caret: usize, w: i32) -> Window {
+    if f.measure(s) <= w {
+        return Window {
+            start: 0,
+            end: s.len(),
+            lead: false,
+            trail: false,
+        };
+    }
+    let el = f.measure("\u{2026}");
+    let caret = caret.min(s.len());
+    let tail = s.len() - tail_fit(f, s, w - el).len();
+    let start = tail.min(caret - tail_fit(f, &s[..caret], w / 3).len());
+    let lead = start > 0;
+    let room = w - if lead { el } else { 0 };
+    let mut end = head_fit(f, s, start, room);
+    let trail = end < s.len();
+    if trail {
+        end = head_fit(f, s, start, room - el).max(caret);
+    }
+    Window {
+        start,
+        end,
+        lead,
+        trail,
+    }
+}
+
+/// Where the longest run of `s` from `start` that fits `w` ends.
+fn head_fit(f: Font, s: &str, start: usize, w: i32) -> usize {
+    let mut end = start;
+    for (i, ch) in s[start..].char_indices() {
+        let next = start + i + ch.len_utf8();
+        if f.measure(&s[start..next]) > w {
+            break;
+        }
+        end = next;
+    }
+    end
 }
 
 /// The caret where text goes, `h` tall from `top`: in the accent while
@@ -1743,14 +1825,15 @@ pub fn tile_focus(c: &mut Canvas, t: &Theme, r: Rect) {
     c.fill(Rect::new(o.right() - 2, o.y, 2, o.h), t.c.accent);
 }
 
-/// Text input. `masked` shows dots, `cursor` draws the caret at the end.
+/// Text input. `masked` shows dots. `cursor`, a byte offset into `text`,
+/// marks the field focused and draws the caret there.
 pub fn text_field(
     c: &mut Canvas,
     t: &Theme,
     r: Rect,
     text: &str,
     masked: bool,
-    cursor: bool,
+    cursor: Option<usize>,
     placeholder: &str,
 ) {
     // Over a picture, a pane; on a card or a page, a well of `bg`.
@@ -1759,38 +1842,53 @@ pub fn text_field(
     } else {
         c.round_rect(r, t.m.radius, t.c.bg);
     }
-    let edge = if cursor { t.c.accent } else { t.c.border };
+    let edge = if cursor.is_some() {
+        t.c.accent
+    } else {
+        t.c.border
+    };
     c.stroke_round_rect(r, t.m.radius, edge);
     let inner = Rect::new(r.x + 8, r.y, r.w - 16, r.h);
     let f = t.f.body;
-    let end = if text.is_empty() {
+    // Where the caret goes: after the text, or on an edge inside it.
+    let at = if text.is_empty() {
         // The caret stands before the placeholder, not on its first letter.
-        let lead = if cursor {
+        let lead = if cursor.is_some() {
             2 * t.m.caret_gap + t.m.caret_w + 1
         } else {
             0
         };
         let words = Rect::new(inner.x + lead, inner.y, inner.w - lead, inner.h);
         text_in(c, f, words, placeholder, t.c.muted);
-        inner.x
+        inner.x + t.m.caret_gap
     } else if masked {
         // As many dots as fit: a long password doesn't run off the field.
-        let n = text.chars().count().min((inner.w / 8).max(0) as usize);
+        let all = text.chars().count();
+        let n = all.min((inner.w / 8).max(0) as usize);
         let mut x = inner.x;
         for _ in 0..n {
             c.circle(x as f32 + 3.0, (r.y + r.h / 2) as f32, 2.5, t.c.fg);
             x += 8;
         }
-        x
-    } else if cursor && f.measure(text) > inner.w {
+        // The shown dots are the last ones.
+        let before = cursor.map_or(all, |b| text[..b.min(text.len())].chars().count());
+        match before.saturating_sub(all - n) {
+            i if i >= n => x + t.m.caret_gap,
+            // In the gap between two dots.
+            i => inner.x + 8 * i as i32 - 1 - t.m.caret_w / 2,
+        }
+    } else if let Some(b) = cursor.filter(|&b| b < text.len()) {
+        let win = caret_window(f, text, b, inner.w - caret_room(t));
+        split_at_caret(c, t, f, inner, text, win, b)
+    } else if cursor.is_some() && f.measure(text) > inner.w {
         // Typing goes on at the end, so a long text shows its tail.
         let tail = tail_fit(f, text, inner.w - f.measure("\u{2026}"));
-        text_in(c, f, inner, &format!("\u{2026}{tail}"), t.c.fg)
+        text_in(c, f, inner, &format!("\u{2026}{tail}"), t.c.fg) + t.m.caret_gap
     } else {
-        text_in(c, f, inner, text, t.c.fg)
+        text_in(c, f, inner, text, t.c.fg) + t.m.caret_gap
     };
-    if cursor {
-        caret(c, t, end + t.m.caret_gap, r.y + 5, r.h - 10, true);
+    if cursor.is_some() {
+        caret(c, t, at, r.y + 5, r.h - 10, true);
     }
 }
 
@@ -1812,7 +1910,8 @@ pub struct Field<'a> {
     pub text: &'a str,
     pub placeholder: &'a str,
     pub masked: bool,
-    pub focused: bool,
+    /// Where the caret is, in bytes, while it has focus.
+    pub cursor: Option<usize>,
     /// What is wrong with it: a red edge, and this line under it.
     pub error: Option<&'a str>,
 }
@@ -1823,7 +1922,7 @@ pub fn form_field(c: &mut Canvas, t: &Theme, r: Rect, f: &Field) -> i32 {
     let lr = Rect::new(r.x + 3, r.y, r.w - 6, t.m.field_label_h - 1);
     text_in(c, t.f.small, lr, f.label, t.c.muted);
     let fr = Rect::new(r.x, r.y + t.m.field_label_h, r.w, t.m.field_h);
-    text_field(c, t, fr, f.text, f.masked, f.focused, f.placeholder);
+    text_field(c, t, fr, f.text, f.masked, f.cursor, f.placeholder);
     let Some(why) = f.error else {
         return fr.bottom() - r.y;
     };
@@ -2457,7 +2556,7 @@ pub fn lock_screen(c: &mut Canvas, t: &Theme, s: &Status, l: &Lock) {
                 field,
                 &dots,
                 true,
-                l.ready,
+                l.ready.then_some(dots.len()),
                 if l.ready { "Password" } else { "" },
             );
             if matches!(l.note, Some((Tone::Critical, _))) {
@@ -2549,11 +2648,32 @@ mod tests {
                 label: "cancel",
             };
             let mut drawn = Rect::default();
-            find_bar(&mut c, &t, "re", &[esc], &mut |r, _| drawn = r);
+            find_bar(&mut c, &t, "re", 2, &[esc], &mut |r, _| drawn = r);
             let spot = search_bar_esc(&t);
             assert_eq!((spot.x, spot.right()), (drawn.x, drawn.right()));
             assert!(spot.y <= drawn.y && spot.bottom() >= drawn.bottom());
         }
+    }
+
+    #[test]
+    fn a_caret_window_keeps_the_caret_in_view() {
+        let t = Theme::new(theme::MINT);
+        let f = t.f.body;
+        let s = "sunset over the harbour, long exposure.jpg";
+        for w in [60, 120, 200] {
+            let end = caret_window(f, s, s.len(), w);
+            let tail = tail_fit(f, s, w - f.measure("\u{2026}"));
+            assert_eq!((end.start, end.end), (s.len() - tail.len(), s.len()));
+            for (at, _) in s.char_indices() {
+                let win = caret_window(f, s, at, w);
+                assert!(win.start <= at && at <= win.end, "{at} in {win:?}");
+                let shown = f.measure(&s[win.start..win.end])
+                    + f.measure("\u{2026}") * (win.lead as i32 + win.trail as i32);
+                assert!(shown <= w, "{shown} > {w}");
+            }
+        }
+        let fits = caret_window(f, "abc", 1, 200);
+        assert_eq!((fits.start, fits.end, fits.lead, fits.trail), (0, 3, false, false));
     }
 
     #[test]
@@ -2562,7 +2682,7 @@ mod tests {
         let mut c = Canvas::new(t.m.width, t.m.height);
         let r = Rect::new(10, 10, 200, 24);
         c.fill(c.bounds(), t.c.bg);
-        text_field(&mut c, &t, r, "", false, true, "Your password");
+        text_field(&mut c, &t, r, "", false, Some(0), "Your password");
         // The first column holding the placeholder's ink.
         let ink = (r.x + 3..r.right() - 3)
             .find(|&x| {
@@ -2580,7 +2700,7 @@ mod tests {
     fn the_find_bar_s_caret_keeps_the_text_s_height_in_a_taller_bar() {
         let tallest = |t: &Theme| {
             let mut c = Canvas::new(t.m.width, t.m.height);
-            find_bar(&mut c, t, "a", &[], &mut |_, _| {});
+            find_bar(&mut c, t, "a", 1, &[], &mut |_, _| {});
             let r = hint_rect(t);
             let mut best = 0;
             for x in 4..r.w - 4 {

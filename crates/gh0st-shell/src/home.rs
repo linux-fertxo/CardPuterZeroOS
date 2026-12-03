@@ -15,6 +15,8 @@
 //! an ease-out, and the shell draws frames only while one runs.
 
 use crate::motion::{self, lerp, lerp_rect};
+use gh0st_core::keys::Key;
+use gh0st_core::line::{LineEdit, Outcome};
 use gh0st_core::search::score;
 use gh0st_ui::Canvas;
 use gh0st_ui::geom::Rect;
@@ -360,7 +362,7 @@ type Anim = motion::Anim<Motion>;
 pub struct Home {
     layout: Layout,
     mode: Mode,
-    query: String,
+    query: LineEdit,
     entries: Vec<Entry>,
     /// The pins file's lines: an app's file, or `folder:<name>`.
     pins: Vec<String>,
@@ -384,7 +386,7 @@ impl Home {
         let mut h = Home {
             layout,
             mode: Mode::Nav,
-            query: String::new(),
+            query: LineEdit::new(),
             entries: with_folders(entries, art_sizes(t)),
             pins: pins.to_vec(),
             open: None,
@@ -486,7 +488,7 @@ impl Home {
     }
 
     pub fn query(&self) -> &str {
-        &self.query
+        self.query.text()
     }
 
     /// Where the selection is among the tiles shown.
@@ -674,13 +676,28 @@ impl Home {
     }
 
     pub fn type_char(&mut self, ch: char) {
-        self.query.push(ch);
-        self.refilter();
+        if self.query.insert(ch) {
+            self.refilter();
+        }
     }
 
-    pub fn backspace(&mut self) {
-        self.query.pop();
-        self.refilter();
+    /// A key in search: it types, deletes or moves the caret. A caret move
+    /// keeps the selection.
+    pub fn search_key(&mut self, k: &Key) -> Outcome {
+        let out = self.query.key(k);
+        if out == Outcome::Changed {
+            self.refilter();
+        }
+        out
+    }
+
+    /// Search: `d` results on, in their order, in every layout.
+    pub fn walk(&mut self, d: i32, now: u64) {
+        match self.layout {
+            Layout::Grid => self.move_by(d, 0, now),
+            Layout::List => self.move_by(0, d, now),
+            Layout::Row => self.move_row(d, now),
+        }
     }
 
     /// Esc in search: back to nav mode with every app shown.
@@ -854,7 +871,7 @@ impl Home {
             self.anim = None;
             return;
         }
-        let q = self.query.to_lowercase();
+        let q = self.query.text().to_lowercase();
         let mut ranked: Vec<(u8, usize)> = self
             .entries
             .iter()
@@ -900,7 +917,7 @@ impl Home {
             None => widgets::status_bar(c, t, status),
         }
         if self.shown.is_empty() {
-            let msg = format!("No app matches \u{201c}{}\u{201d}", self.query);
+            let msg = format!("No app matches \u{201c}{}\u{201d}", self.query.text());
             widgets::text_centre(c, t.f.body, widgets::content(t), &msg, t.c.muted);
         } else {
             let old = c.set_clip(widgets::body(t));
@@ -912,7 +929,7 @@ impl Home {
             c.set_clip(old);
         }
         match self.mode {
-            Mode::Search => widgets::search_bar(c, t, &self.query),
+            Mode::Search => widgets::search_bar(c, t, self.query.text(), self.query.caret()),
             Mode::Nav => {
                 widgets::action_bar(c, t, &chips(false, self.open.is_some()));
                 // Which page of the grid: a scrollbar in the right margin, as
@@ -1636,6 +1653,44 @@ mod tests {
         h.cancel_search();
         assert_eq!(h.mode(), Mode::Nav);
         assert_eq!(h.shown.len(), TEN.len());
+    }
+
+    #[test]
+    fn a_caret_key_keeps_the_selection_and_up_down_walk_the_results() {
+        use gh0st_core::keys::{Key, State, code};
+        let key = |code, ch| Key {
+            code,
+            state: State::Press,
+            ch,
+            text: ch,
+            shift: false,
+            ctrl: false,
+            alt: false,
+            fn_: false,
+        };
+        let mut h = home(&TEN, Layout::Grid);
+        h.start_search();
+        for c in "er".chars() {
+            h.type_char(c);
+        }
+        let found = h.shown.len();
+        assert!(found > 2);
+        h.walk(1, 0);
+        h.walk(1, 0);
+        assert_eq!(h.selected, 2, "one result at a time in the grid");
+        assert_eq!(h.search_key(&key(code::LEFT, None)), Outcome::Moved);
+        assert_eq!(h.selected, 2, "the caret moved, not the selection");
+        assert_eq!(h.search_key(&key(30, Some('a'))), Outcome::Changed);
+        assert_eq!(h.query(), "ear");
+        assert_eq!(h.selected, 0, "a new query starts at the top");
+        for _ in 0..TEN.len() {
+            h.walk(1, 0);
+        }
+        assert_eq!(h.selected, h.shown.len() - 1);
+        let mut l = home(&TEN, Layout::List);
+        l.start_search();
+        l.walk(1, 0);
+        assert_eq!(l.selected, 1, "one row, not a screen");
     }
 
     #[test]

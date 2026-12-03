@@ -2446,7 +2446,10 @@ impl Runtime {
             }
             Overlay::None if !bars.bottom => {}
             Overlay::None if page.typing() && bars.search.is_some() => {
-                let q = bars.search.as_deref().unwrap_or_default();
+                let (q, at) = bars
+                    .search
+                    .as_ref()
+                    .map_or(("", 0), |(q, at)| (q.as_str(), *at));
                 let mut keys: Vec<Hint> = bars
                     .hints
                     .iter()
@@ -2460,7 +2463,7 @@ impl Runtime {
                 }
                 let hits = &mut self.hits;
                 let screen = self.canvas.bounds();
-                widgets::find_bar(&mut self.canvas, &t, q, &keys, &mut |r, k| {
+                widgets::find_bar(&mut self.canvas, &t, q, at, &keys, &mut |r, k| {
                     crate::ui::mark_key(hits, &t, r, screen, k)
                 });
             }

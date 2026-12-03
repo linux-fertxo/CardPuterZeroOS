@@ -463,7 +463,7 @@ enum {
     GH0ST_EDIT_NONE = 0,
     GH0ST_EDIT_CHANGED = 1,
     GH0ST_EDIT_SUBMIT = 2, /* Enter */
-    GH0ST_EDIT_OTHER = 3,
+    GH0ST_EDIT_OTHER = 3, /* A caret key: the text is the same */
 };
 
 /* `masked`: dots, for a password. */

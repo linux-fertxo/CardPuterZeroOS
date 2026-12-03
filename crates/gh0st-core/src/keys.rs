@@ -224,6 +224,36 @@ pub fn code_for_char(c: char) -> Option<u16> {
         .or_else(|| SYM_DEFAULT.iter().find(|&&(_, s)| s == c).map(|&(k, _)| k))
 }
 
+/// Fn and a letter arrive from the driver as another key: Fn+F is Up.
+/// Fn and Backspace is Delete.
+pub const FN_LAYER: &[(char, u16)] = &[
+    ('f', code::UP),
+    ('x', code::DOWN),
+    ('z', code::LEFT),
+    ('c', code::RIGHT),
+    ('l', code::PAGEUP),
+    ('m', code::PAGEDOWN),
+    ('k', code::HOME),
+    ('n', code::END),
+    ('b', code::INSERT),
+    ('h', code::HELP),
+];
+
+/// The key a press stands for. The device's driver applies the Fn layer
+/// itself, so its codes come through as they are; a key script sends Fn
+/// and the letter, which this turns into the driver's code.
+pub fn layered(k: &Key) -> u16 {
+    if !k.fn_ {
+        return k.code;
+    }
+    if k.code == code::BACKSPACE {
+        return code::DELETE;
+    }
+    base_char(k.code)
+        .and_then(|c| FN_LAYER.iter().find(|f| f.0 == c))
+        .map_or(k.code, |f| f.1)
+}
+
 /// A key by name, as a key script writes it: `enter`, `esc`, `fn`, `a`...
 pub fn code_for_name(name: &str) -> Option<u16> {
     Some(match name {
@@ -255,6 +285,8 @@ pub fn code_for_name(name: &str) -> Option<u16> {
         "pageup" => 104,
         "pagedown" => 109,
         "delete" => code::DELETE,
+        "end" => code::END,
+        "insert" => code::INSERT,
         "minus" => 12,
         "equal" => 13,
         _ => {
@@ -598,7 +630,21 @@ mod tests {
             assert_eq!(press(&mut k, code).ch, Some(c));
         }
         assert_eq!(code_for_name("enter"), Some(code::ENTER));
+        assert_eq!(code_for_name("end"), Some(code::END));
         assert_eq!(code_for_name("nope"), None);
+    }
+
+    #[test]
+    fn a_scripts_fn_letter_reads_as_the_drivers_key() {
+        let mut k = kb();
+        assert_eq!(layered(&press(&mut k, code::Z)), code::Z, "no Fn");
+        k.event(code::FN, 1, 0);
+        assert_eq!(layered(&press(&mut k, code::Z)), code::LEFT);
+        assert_eq!(layered(&press(&mut k, 49)), code::END, "Fn and N");
+        assert_eq!(layered(&press(&mut k, code::BACKSPACE)), code::DELETE);
+        assert_eq!(layered(&press(&mut k, 19)), 19, "Fn and R is R");
+        // The device sends the layer's code with Fn down.
+        assert_eq!(layered(&press(&mut k, code::LEFT)), code::LEFT);
     }
 
     #[test]

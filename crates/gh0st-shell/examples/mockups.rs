@@ -8,6 +8,7 @@
 //!
 //! Both env vars are optional.
 
+use gh0st_core::keys::{Key, State, code};
 use gh0st_core::player::Playing;
 use gh0st_core::usage::{AppUsage, SystemUsage};
 use gh0st_shell::home::{self, Entry, Home, Icon, Layout, Size};
@@ -146,6 +147,30 @@ fn home(t: &Theme, stock: Option<&Path>, layout: Layout, search: Option<&str>) -
         }
         None => h.select(1),
     }
+    let apps = open_apps(t, stock, 2);
+    let d = dock(t, &apps);
+    let mut c = new_canvas(t);
+    h.draw(&mut c, t, &status(&d, Some(0), ""), 0);
+    c
+}
+
+/// Search with the caret moved back into the query, to fix a letter.
+fn home_caret(t: &Theme, stock: Option<&Path>) -> Canvas {
+    let mut h = Home::new(entries(t, stock), &pins(), Layout::List, t);
+    h.start_search();
+    "recrd".chars().for_each(|ch| h.type_char(ch));
+    let left = Key {
+        code: code::LEFT,
+        state: State::Press,
+        ch: None,
+        text: None,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        fn_: true,
+    };
+    h.search_key(&left);
+    h.search_key(&left);
     let apps = open_apps(t, stock, 2);
     let d = dock(t, &apps);
     let mut c = new_canvas(t);
@@ -627,6 +652,7 @@ fn scenes(palette: theme::Palette, stock: Option<&Path>, all: bool) -> Vec<(&'st
                     home(&t, stock, Layout::List, Some("re")),
                 ),
                 ("home-row-search", home(&t, stock, Layout::Row, Some("re"))),
+                ("home-search-caret", home_caret(&t, stock)),
                 ("switcher-home", switcher_scene(&t, stock, 2, 0)),
                 ("switcher-many", switcher_scene(&t, stock, 5, 4)),
                 ("terminal", terminal(&t)),

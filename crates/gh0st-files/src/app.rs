@@ -2529,7 +2529,9 @@ impl Files {
                     self.side_mut().list.select(0);
                     return;
                 }
-                _ => {}
+                // A caret key: the folder and the list stay.
+                Some(_) => return,
+                None => {}
             }
         }
         if let Key::Soft(n) = key {

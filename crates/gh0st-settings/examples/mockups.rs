@@ -389,7 +389,9 @@ fn scene(t: &Theme, st: &State, id: PageId, selected: usize, dialog: Option<Dial
             }
         }
         // The Country page is a search: its query takes the action bar.
-        None if id == PageId::Country => widgets::search_bar(&mut c, t, &st.country_query),
+        None if id == PageId::Country => {
+            widgets::search_bar(&mut c, t, &st.country_query, st.country_query.len())
+        }
         None => {
             let found = model::chips(&id, &page, place.selected(), false, false);
             let mut chips = [none; 5];

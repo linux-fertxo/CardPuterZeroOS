@@ -30,6 +30,11 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
 - 2026-12-02: Alt shows and hides a password, in a dialog and in a form,
   where Tab did. Tab is the shell's lock key held, and in a form it only
   moves. Alt on its own reaches a typing page as `Key::Other`.
+- 2026-12-03: fields have a caret: a `TextField`, a search, a form and a
+  dialog's field. Left and Right move it, End takes it to the end, Delete
+  deletes after it, and typing goes in at it. These keys return
+  `Edit::Moved`, new; `TextField::caret` says where it is. In C, C++ and
+  Python they return `GH0ST_EDIT_OTHER`, as before.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 

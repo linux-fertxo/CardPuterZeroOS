@@ -633,7 +633,7 @@ impl<'a> Ui<'a> {
         self.y = r.bottom();
     }
 
-    /// A text field, with a caret when `focused`.
+    /// A text field, with its caret when `focused`.
     pub fn field(&mut self, field: &TextField, placeholder: &str, focused: bool) {
         let (x, w) = self.inner();
         let r = Rect::new(x - 3, self.y, w + 6, self.t.m.field_h);
@@ -643,7 +643,7 @@ impl<'a> Ui<'a> {
             r,
             field.text(),
             field.is_masked(),
-            focused,
+            focused.then(|| field.caret()),
             placeholder,
         );
         self.y += self.t.m.field_h + self.t.m.field_gap;

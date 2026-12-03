@@ -724,6 +724,14 @@ impl Page for Rename {
 
 `TextField::masked()` shows dots, for passwords.
 
+A field has a caret. Left and Right (Fn+Z, Fn+C) move it, End (Fn+N) takes
+it to the end, and Delete (Fn+Bksp) deletes after it. Typing goes in at the
+caret. `key` returns `Edit::Moved` for these keys, even when the caret
+can't go further, so a page doesn't also act on Left or Right. There is no
+Home key: Fn+K is the OS's. A command the page binds runs before the field
+sees the key, so a page that binds `del` turns it off while a field has
+focus.
+
 ### Forms
 
 Two or more fields on a page go in a `Form`. Each has a label above it, Tab
@@ -822,7 +830,7 @@ impl Page for File {
 
 | Dialog | Asks |
 |---|---|
-| `Dialog::text(title, placeholder)` | One line, up to 255 bytes. A long one shows its end while typing |
+| `Dialog::text(title, placeholder)` | One line, up to 255 bytes, with a caret. A long one shows the part around the caret |
 | `Dialog::password(title)` | A password: dots, and Alt shows it |
 | `Dialog::device_password()` | The user's own password, before a root change or a secret shows. One card in every app |
 | `Dialog::confirm(title, line)` | A question to read before deciding |
@@ -840,8 +848,10 @@ still says yes and Esc no, and the red chip on 7, held, comes back as
 A long list gets type-to-search, as home has. Keep a `Search` in the page.
 Start it from a Find chip on 6 or the `s` key. While it is active the page
 is typing, and `Bars::search` puts the query in the action bar in place of
-the chips. Fn+F and Fn+X move, Enter picks, and Esc leaves search before it
-leaves the page:
+the chips. Fn+Z and Fn+C move the caret, Fn+F and Fn+X move the selection,
+Enter picks, and Esc leaves search before it leaves the page. A caret key
+comes back as `Edit::Moved`: return on it, so Left doesn't also step the
+list:
 
 ```rust
 use gh0st_app::prelude::*;
@@ -883,8 +893,10 @@ impl Page for Apps {
         if !self.search.active() && matches!(key, Key::Soft(6) | Key::Char('s')) {
             return self.search.start();
         }
-        if self.search.key(key) == Some(Edit::Changed) {
-            return self.list.select(0);
+        match self.search.key(key) {
+            Some(Edit::Changed) => return self.list.select(0),
+            Some(Edit::Moved) => return,
+            _ => {}
         }
         if let Some(Action::Open(i)) = self.list.key(key) {
             cx.toast(NAMES[self.shown()[i]]);
@@ -903,7 +915,7 @@ The same bar finds text in a page of its own, as Text and the terminal
 do. Give it the keys that step through matches with `Bars::hints`: with a
 search active they go on the bar's right in place of `Esc cancel`, as many
 as leave the query room. A page that takes raw keys types the query with
-`search.raw(&k)`.
+`search.raw(&k)`, and its caret moves the same way.
 
 `score` takes the fields to search, best first: a match in a later field
 ranks one step lower. It ranks a match at the start of a field first, then
@@ -1826,7 +1838,7 @@ cancel            the mouse is pulled out with its button down
 Alone on a line, `down` and `up` are the arrows, as `fn+x` and `fn+f`
 are. The named keys are `enter`, `esc`, `tab`, `backspace`, `delete`,
 `space`, `up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`,
-`fn`, `shift`, `ctrl`, `alt`, `volup`, `voldown`, `mute`, `brightup`,
+`end`, `insert`, `fn`, `shift`, `ctrl`, `alt`, `volup`, `voldown`, `mute`, `brightup`,
 `brightdown`, `print`, `help`, `minus` and `equal`; any other letter,
 digit or symbol is itself.
 

@@ -402,6 +402,7 @@ class Edit(enum.IntEnum):
     NONE = 0
     CHANGED = 1
     SUBMIT = 2
+    #: A caret key: the text is the same.
     OTHER = 3
 
 

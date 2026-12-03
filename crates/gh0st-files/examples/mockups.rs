@@ -44,6 +44,10 @@ fn home(base: &Path) -> PathBuf {
     file("Documents/budget.csv", 8_200);
     file("Documents/plan.md", 3_100);
     file("Pictures/beach.png", 1_830_000);
+    file(
+        "Pictures/sunset over the harbour from the north pier, long exposure.jpg",
+        4_210_000,
+    );
     file(".bashrc", 3_700);
     file("todo.txt", 214);
     std::fs::write(
@@ -394,6 +398,14 @@ fn each_scene(mut each: impl FnMut(&str, &mut Driver)) {
             "echo busy gh0st-media >&2; exit 14",
             true,
         ),
+        // A name too long for its row; a caret moved back into a name and
+        // a query.
+        scene("49-long-name", "x\nx\nx\nenter\nx"),
+        scene(
+            "50-rename-caret",
+            "x\nx\nx\nenter\nx\nr\nleft\nleft\nleft\nleft",
+        ),
+        scene("51-find-caret", "n\ntype mui\nleft\nbackspace"),
     ];
     apps(&base.join("apps"));
     for s in scenes {

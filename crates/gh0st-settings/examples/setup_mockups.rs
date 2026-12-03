@@ -191,7 +191,7 @@ fn plain<'a>(label: &'a str, text: &'a str, focused: bool) -> Field<'a> {
         text,
         placeholder: "",
         masked: false,
-        focused,
+        cursor: focused.then_some(text.len()),
         error: None,
     }
 }
@@ -288,7 +288,7 @@ fn country(t: &Theme) -> Canvas {
     testing::draw(&mut c, t, widgets::body(t), |ui| {
         model::draw(ui, &page, &place, None)
     });
-    widgets::search_bar(&mut c, t, &st.country_query);
+    widgets::search_bar(&mut c, t, &st.country_query, st.country_query.len());
     c
 }
 

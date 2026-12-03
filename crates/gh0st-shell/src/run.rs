@@ -32,6 +32,7 @@ use gh0st_core::handlers;
 use gh0st_core::job::{self, Job};
 use gh0st_core::keyring::{Answer, ToDaemon, ToShell};
 use gh0st_core::keys::{self, Key, Keyboard, State, code};
+use gh0st_core::line::Outcome;
 use gh0st_core::link::{self, Link};
 use gh0st_core::media_keys::{Event as MediaEvent, MediaKeys};
 use gh0st_core::notify::{self, Dismissed, Notice};
@@ -5733,19 +5734,27 @@ impl Shell {
         if k.state == State::Release {
             return;
         }
-        if let Some(n) = k.nav(false) {
-            self.move_sel(n);
+        // Left and Right move the caret; Up and Down walk the results.
+        if let Some(d @ (keys::Nav::Up | keys::Nav::Down)) = k.nav(false) {
+            let from = self.home.index();
+            self.home
+                .walk(if d == keys::Nav::Up { -1 } else { 1 }, rt::now_ms());
+            if self.home.index() != from {
+                self.sound(Sound::Move);
+            }
+            self.dirty = true;
             return;
         }
-        match k.code {
-            code::ESC if k.state == State::Press => self.home.cancel_search(),
-            code::BACKSPACE => self.home.backspace(),
-            _ => match k.ch {
-                Some(c) => self.home.type_char(c),
-                None => return,
-            },
+        if k.is(code::ESC) {
+            if k.state == State::Press {
+                self.home.cancel_search();
+                self.dirty = true;
+            }
+            return;
         }
-        self.dirty = true;
+        if self.home.search_key(&k) != Outcome::Ignored {
+            self.dirty = true;
+        }
     }
 
     fn move_sel(&mut self, n: keys::Nav) {
