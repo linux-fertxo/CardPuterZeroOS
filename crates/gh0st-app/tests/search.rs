@@ -196,6 +196,7 @@ fn a_raw_key_types_deletes_and_submits() {
     assert_eq!(s.raw(&k(code::LEFT, None)), Some(Edit::Moved));
     s.raw(&k(48, Some('b')));
     assert_eq!(s.query(), "ba", "typed before the a");
+    // Fn held from moving makes Del a Delete: it still takes the b.
     assert_eq!(s.raw(&k(code::DELETE, None)), Some(Edit::Changed));
-    assert_eq!(s.query(), "b");
+    assert_eq!(s.query(), "a");
 }

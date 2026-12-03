@@ -306,9 +306,11 @@ pub struct Metrics {
     /// The caret where text goes: its width, and its gap after typed text.
     pub caret_w: i32,
     pub caret_gap: i32,
-    /// The room on each side of a caret inside text, so it reads as no
-    /// letter.
-    pub caret_split: i32,
+    /// A caret inside text: thin, in the gap between two letters, and
+    /// past them over and under, so it reads as none of them.
+    pub caret_mid_w: i32,
+    pub caret_over: i32,
+    pub caret_under: i32,
     /// How fast a label too long for the selected row slides to show its
     /// end, in px a second.
     pub marquee_px_s: i32,
@@ -1322,7 +1324,9 @@ pub const CARDPUTER: Metrics = Metrics {
     scrollbar_w: 4,
     caret_w: 2,
     caret_gap: 1,
-    caret_split: 2,
+    caret_mid_w: 1,
+    caret_over: 1,
+    caret_under: 2,
     marquee_px_s: 45,
     find_query_w: 64,
     field_h: 22,

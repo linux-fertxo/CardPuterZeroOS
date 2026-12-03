@@ -169,9 +169,11 @@ impl LineEdit {
         self.caret = self.text.len();
     }
 
-    /// A key, as the device or a key script sends it. Left, Right, End and
-    /// Delete move or delete, a character types. Backspace on an empty
-    /// line, Enter, Esc, Tab, Up and Down are the owner's.
+    /// A key, as the device or a key script sends it. Left, Right and End
+    /// move, a character types. Delete deletes before the caret, as
+    /// Backspace does: the caret moves with Fn held, and Fn turns the
+    /// Del key into Delete. Backspace on an empty line, Enter, Esc, Tab,
+    /// Up and Down are the owner's.
     pub fn key(&mut self, k: &Key) -> Outcome {
         if k.state == State::Release {
             return Outcome::Ignored;
@@ -190,11 +192,9 @@ impl LineEdit {
                 self.end();
                 return Outcome::Moved;
             }
-            code::DELETE if self.delete() => return Outcome::Changed,
-            code::DELETE => return Outcome::Moved,
-            code::BACKSPACE if self.backspace() => return Outcome::Changed,
+            code::BACKSPACE | code::DELETE if self.backspace() => return Outcome::Changed,
             code::BACKSPACE if self.text.is_empty() => return Outcome::Ignored,
-            code::BACKSPACE => return Outcome::Moved,
+            code::BACKSPACE | code::DELETE => return Outcome::Moved,
             // Fn and a letter that stands for another key types nothing.
             c if c != k.code => return Outcome::Ignored,
             _ => {}
@@ -299,12 +299,12 @@ mod tests {
         assert_eq!(l.caret(), 2);
         let up = press(&mut kb, code::F);
         assert_eq!(l.key(&up), Outcome::Ignored, "Fn and F is Up, the owner's");
-        assert_eq!(l.key(&press(&mut kb, code::BACKSPACE)), Outcome::Moved);
+        assert_eq!(l.key(&press(&mut kb, code::BACKSPACE)), Outcome::Changed);
         kb.event(code::FN, 0, 0);
-        assert_eq!(l.text(), "ab", "Fn and Bksp deletes forward, at the end");
+        assert_eq!(l.text(), "a", "Fn held, Del still deletes before the caret");
         assert_eq!(l.key(&press(&mut kb, code::BACKSPACE)), Outcome::Changed);
         assert_eq!(l.key(&press(&mut kb, 30)), Outcome::Changed);
-        assert_eq!(l.text(), "aa");
+        assert_eq!(l.text(), "a");
     }
 
     #[test]

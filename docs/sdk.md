@@ -730,9 +730,9 @@ impl Page for Rename {
 
 `TextField::masked()` shows dots, for passwords.
 
-A field has a caret. Left and Right (Fn+Z, Fn+C) move it, End (Fn+N) takes
-it to the end, and Delete (Fn+Bksp) deletes after it. Typing goes in at the
-caret. `key` returns `Edit::Moved` for these keys, even when the caret
+A field has a caret. Left and Right (Fn+Z, Fn+C) move it and End (Fn+N)
+takes it to the end. Typing goes in at the caret. Backspace deletes before
+it, and so does Delete (Fn+Bksp), since Fn is often still held from moving. `key` returns `Edit::Moved` for these keys, even when the caret
 can't go further, so a page doesn't also act on Left or Right. There is no
 Home key: Fn+K is the OS's. A command the page binds runs before the field
 sees the key, so a page that binds `del` turns it off while a field has

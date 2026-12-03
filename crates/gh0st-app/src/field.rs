@@ -11,16 +11,17 @@ pub enum Edit {
     Changed,
     /// Enter.
     Submit,
-    /// A caret key: Left, Right, End, or a Delete or Backspace with
-    /// nothing to take. The text is the same.
+    /// A caret key: Left, Right, End, or Backspace or Delete at the start.
+    /// The text is the same.
     Moved,
 }
 
 /// A line of text the user types, with a caret. While a page has one
 /// focused, its [`Page::typing`](crate::Page::typing) should return true,
 /// so letters and digits type instead of moving or pressing soft keys.
-/// Left and Right (Fn+Z, Fn+C) move the caret, End (Fn+N) takes it to
-/// the end, Delete (Fn+Bksp) deletes after it.
+/// Left and Right (Fn+Z, Fn+C) move the caret and End (Fn+N) takes it to
+/// the end. Delete (Fn+Bksp) deletes before it, as Backspace does, so a
+/// Fn still held from moving changes nothing.
 #[derive(Clone, Debug, Default)]
 pub struct TextField {
     line: LineEdit,
@@ -77,7 +78,7 @@ impl TextField {
             Key::Char(c) => changed(l.insert(c)),
             Key::Backspace if l.is_empty() => None,
             Key::Backspace => changed(l.backspace()),
-            Key::Delete => changed(l.delete()),
+            Key::Delete => changed(l.backspace()),
             Key::Left => {
                 l.left();
                 Some(Edit::Moved)
@@ -131,7 +132,7 @@ mod tests {
         f.key(Key::Char('x'));
         assert_eq!((f.text(), f.caret()), ("abxc", 3));
         assert_eq!(f.key(Key::Delete), Some(Edit::Changed));
-        assert_eq!(f.key(Key::Delete), Some(Edit::Moved), "nothing after it");
+        assert_eq!((f.text(), f.caret()), ("abc", 2), "as Backspace");
         for _ in 0..5 {
             assert_eq!(f.key(Key::Left), Some(Edit::Moved), "kept at the start");
         }
