@@ -110,12 +110,11 @@ impl Marquee {
     }
 
     /// Forgets the label: it starts from rest the next time it is drawn.
-    /// True when one was sliding: draw again, or it stops part way.
+    /// True when there was one: draw again now, or it stops part way, or
+    /// starts over at some later frame.
     pub fn reset(&self) -> bool {
-        let moving = self.next.get().is_some();
-        self.label.set(None);
         self.next.set(None);
-        moving
+        self.label.take().is_some()
     }
 }
 

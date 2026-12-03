@@ -78,6 +78,24 @@ fn a_key_mid_slide_puts_the_name_back_at_rest() {
 }
 
 #[test]
+fn a_key_after_the_pass_starts_it_now_or_not_at_all() {
+    let mut d = start(LONG, true);
+    d.wait(20_000);
+    d.keys("shift");
+    let now = d.idle_wakes(20_000);
+    let mut plain = start(SHORT, true);
+    plain.wait(20_000);
+    plain.keys("shift");
+    plain.idle_wakes(20_000);
+    assert!(now >= 3, "{now}: a key starts it over, at once");
+    assert_eq!(
+        d.idle_wakes(600_000),
+        plain.idle_wakes(600_000),
+        "not at the clock's tick"
+    );
+}
+
+#[test]
 fn a_short_list_never_wakes_for_it() {
     let mut d = start(SHORT, true);
     let mut off = start(SHORT, false);
