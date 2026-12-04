@@ -242,12 +242,18 @@ PipeWire, so the loop's thread only moves finished pictures to the ring.
   pace, and never waits on a frame's time. After a seek it skips frames
   up to 10 s before the target, once. Play after a pause goes on from
   where the sound stopped, with no seek.
+- Sound with no length, or whose time jumps by more than a second, has
+  times that can't be trusted. Its position then counts the sound
+  played. Its length is the file's size over the bytes a second of sound
+  took, shown after 5 s of sound and exact at the end. A seek goes to
+  the byte that rate gives. Before a second of sound has played there is
+  nothing to go by, so a seek starts it over.
 - `make playcheck`, then `playcheck --more CORPUS`, checks sound alone,
   sound that turns from stereo to mono, damaged FLAC whose time jumps
   ahead and back or that is stitched from pieces, a 4K video refused, a
   turned video, a loop, A to B, a step, twice the speed and both kinds
-  of subtitle. `playcheck --play FILE [FROM_MS]` follows one file to its
-  end, a line a second.
+  of subtitle. `playcheck --play FILE [FROM_MS [SEEK_MS]]` follows one
+  file to its end, a line a second, and seeks ten seconds in.
 - `make bench` builds `bench`, which plays or shows a file as the helper
   does and prints pictures a second, drops, CPU and peak memory.
   `bench play FILE 10 software` keeps H.264 off the VPU.

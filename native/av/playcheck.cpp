@@ -7,8 +7,9 @@
 // a loop, A to B and a step, refuses a 4K video, and in the media helper's
 // build checks speed and subtitles:
 //   out/playcheck --more CORPUS_DIR
-// --play follows one file from FROM_MS, a line a second, to its end:
-//   out/playcheck --play FILE [FROM_MS]
+// --play follows one file from FROM_MS, a line a second, to its end, and
+// seeks to SEEK_MS ten seconds in:
+//   out/playcheck --play FILE [FROM_MS [SEEK_MS]]
 #include "player.h"
 
 #include <chrono>
@@ -123,8 +124,9 @@ int more(const std::string &dir, int wakeW)
               "sound that turns from stereo to mono plays to its end");
     }
     // Damaged FLAC: a frame with no time, then a jump. The sound plays on
-    // through it, with no silence for the gap and nothing thrown away.
-    // Ahead holds about 5.6 s of sound, back about 10.4 s.
+    // through it, with no silence for the gap and nothing thrown away, and
+    // the position counts the sound played. Ahead holds about 5.6 s of
+    // sound, back about 10.4 s.
     auto through = [&](const char *name, int least_ms, int most_ms, const char *what) {
         if (!open(name, plain))
             return;
@@ -135,7 +137,7 @@ int more(const std::string &dir, int wakeW)
                       std::chrono::steady_clock::now() - t0)
                       .count();
         printf("     %s ended after %lld ms\n", name, (long long)ms);
-        check(last.ended && last.posMs > 7000 && ms >= least_ms, what);
+        check(last.ended && ms >= least_ms && std::llabs(last.posMs - ms) < 1000, what);
     };
     through("jump-ahead.flac", 5000, 6600, "a FLAC whose time jumps ahead plays through, no gap");
     through("jump-back.flac", 9500, 11400, "a FLAC whose time jumps back plays all of its sound");
@@ -150,11 +152,50 @@ int more(const std::string &dir, int wakeW)
         auto t0 = std::chrono::steady_clock::now();
         watch(p, 1500);
         check(last.posMs > 0 && !last.ended, "a FLAC that starts mid-song sounds at once");
+        bool back = false;
+        int64_t was = last.posMs, len = 0;
+        for (int i = 0; i < 90 && !last.ended; i++) {
+            watch(p, 100);
+            back = back || last.posMs < was;
+            was = last.posMs;
+            if (i == 40)
+                len = last.durMs;
+        }
+        long long ms = ms_since(t0);
+        printf("     stitched.flac ended after %lld ms, length %lld ms at 5.5 s\n", ms,
+               (long long)len);
+        check(last.ended && ms >= 6500 && ms <= 8500, "it plays every piece once, in file order");
+        check(!back && last.posMs >= 6400 && last.posMs <= 7600,
+              "its position counts the sound played, never back");
+        check(len >= 6000 && len <= 8500, "its length comes from the bytes played");
+    }
+    if (open("stitched.flac", plain)) {
+        watch(p, 2500);
+        p.seek(5000);
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60 && !last.ended; i++)
+            watch(p, 100);
+        long long ms = ms_since(t0);
+        printf("     a seek to 5 s ended after %lld ms\n", ms);
+        check(last.ended && ms >= 1500 && ms <= 3200, "a seek in it goes by the bytes");
+        p.pause(false);
+        t0 = std::chrono::steady_clock::now();
+        watch(p, 500);
+        for (int i = 0; i < 90 && !last.ended; i++)
+            watch(p, 100);
+        ms = ms_since(t0);
+        printf("     played again it ended after %lld ms\n", ms);
+        check(last.ended && ms >= 6500 && ms <= 8500, "played again, it starts over");
+    }
+    Player::Options partway;
+    partway.startMs = 3000;
+    if (open("stitched.flac", partway)) {
+        auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 90 && !last.ended; i++)
             watch(p, 100);
         long long ms = ms_since(t0);
-        printf("     stitched.flac ended after %lld ms\n", ms);
-        check(last.ended && ms >= 6500 && ms <= 8500, "it plays every piece once, in file order");
+        printf("     opened at 3 s it ended after %lld ms\n", ms);
+        check(last.ended && ms >= 6500, "opened part way with nothing to go by, it starts over");
     }
     if (open("stitched.flac", plain)) {
         watch(p, 2000);
@@ -234,6 +275,13 @@ int more(const std::string &dir, int wakeW)
         watch(p, 1500);
         check(last.posMs - at > 2400 && last.posMs - at < 3600, "twice the speed");
     }
+    if (open("song.mp3", plain)) {
+        watch(p, 300);
+        p.speed(200);
+        int64_t at = last.posMs;
+        watch(p, 1000);
+        check(last.posMs - at > 1400 && last.posMs - at < 2600, "sound alone at twice the speed");
+    }
     Player::Options none;
     if (open("tracks.mkv", none)) {
         watch(p, 700);
@@ -261,7 +309,7 @@ int more(const std::string &dir, int wakeW)
 } // namespace
 
 // Where a file stops, and why: its end, an error, or neither in time.
-int follow(const std::string &path, int64_t from, int wakeW)
+int follow(const std::string &path, int64_t from, int64_t seekTo, int wakeW)
 {
     Player p(wakeW);
     Player::Options o;
@@ -270,8 +318,12 @@ int follow(const std::string &path, int64_t from, int wakeW)
     if (!p.open(path, 320, 170, o, why))
         return printf("open: %s\n", why.c_str()), 1;
     int64_t idle = 0, was = -1;
-    for (;;) {
+    for (int n = 1;; n++) {
         pump(p, 1000);
+        if (n == 10 && seekTo >= 0) {
+            printf("seek to %.1f s\n", seekTo / 1000.0);
+            p.seek(seekTo);
+        }
         printf("%7.1f s of %.1f%s%s%s\n", last.posMs / 1000.0, last.durMs / 1000.0,
                last.paused ? " paused" : "", last.ended ? " ended" : "",
                last.error.empty() ? "" : (" error: " + last.error).c_str());
@@ -287,9 +339,9 @@ int follow(const std::string &path, int64_t from, int wakeW)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2 || argc > 4)
+    if (argc < 2 || argc > 5)
         return fprintf(stderr, "usage: playcheck in.mp4 [broken.mp4] | --more CORPUS_DIR | "
-                               "--play FILE [FROM_MS]\n"),
+                               "--play FILE [FROM_MS [SEEK_MS]]\n"),
                2;
     int fds[2];
     if (pipe(fds))
@@ -299,7 +351,8 @@ int main(int argc, char **argv)
     if (std::string(argv[1]) == "--more")
         return more(argv[2], fds[1]);
     if (std::string(argv[1]) == "--play")
-        return follow(argv[2], argc == 4 ? strtoll(argv[3], nullptr, 10) : 0, fds[1]);
+        return follow(argv[2], argc >= 4 ? strtoll(argv[3], nullptr, 10) : 0,
+                      argc == 5 ? strtoll(argv[4], nullptr, 10) : -1, fds[1]);
     Player p(fds[1]);
     std::string why;
     if (!p.open(argv[1], 302, 170, why))

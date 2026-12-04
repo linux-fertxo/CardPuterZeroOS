@@ -75,6 +75,9 @@ const int64_t LATE_US = 70000;
 // Sound alone, after a seek: frames this far before the target are skipped.
 // A damaged file's later pieces can carry any time, so further back plays.
 const int64_t SKIP_SLACK_US = 10000000;
+// Sound alone whose time moves this far from the last frame's end has times
+// that can't be trusted.
+const int64_t JUMP_US = 1000000;
 const int64_t NO_TIME = INT64_MIN;
 // Packets sent with no picture out: the decoder has stopped.
 const int STALL_PACKETS = 60;
@@ -180,6 +183,15 @@ struct Player::State {
     bool paused = false;
     // Where a seek lands: earlier pictures and sound are decoded, not shown.
     int64_t skipUntil = 0;
+    // Sound alone whose times can't be trusted, a damaged or stitched file:
+    // the position counts the sound played, and the length and seeks go by
+    // the bytes that sound took.
+    bool byBytes = false;
+    int64_t fileBytes = 0;
+    // Sound played and the bytes it took, in file order, over the whole play.
+    int64_t rateUs = 0, rateBytes = 0;
+    // The position by the sound played since the last seek.
+    int64_t playedUs = 0;
     bool vDone = false, aDone = false;
     // Paused, a seek still shows the picture it lands on.
     bool showOne = false;
@@ -275,7 +287,16 @@ struct Player::State {
                     break;
                 if (seekTo >= 0) {
                     int64_t ts = seekTo * 1000;
-                    av_seek_frame(fmt, -1, ts * AV_TIME_BASE / 1000000, AVSEEK_FLAG_BACKWARD);
+                    // By the bytes the sound took so far. With too little
+                    // played to go by, it starts over.
+                    int64_t at = -1;
+                    if (byBytes && rateUs >= 1000000 && rateBytes > 0 && ts > 0) {
+                        at = int64_t(double(ts) * rateBytes / rateUs);
+                    } else if (byBytes) {
+                        at = ts = seekTo = 0;
+                    }
+                    if (at < 0 || av_seek_frame(fmt, -1, at, AVSEEK_FLAG_BYTE) < 0)
+                        av_seek_frame(fmt, -1, ts * AV_TIME_BASE / 1000000, AVSEEK_FLAG_BACKWARD);
                     for (auto &q : {&vq, &aq})
                         for (auto &k : *q)
                             av_packet_free(&k.p);
@@ -747,6 +768,10 @@ struct Player::State {
             if (seeked) {
                 expect = NO_TIME;
                 skipping = true;
+                {
+                    std::lock_guard<std::mutex> l(mu);
+                    playedUs = skipUntil;
+                }
                 avcodec_flush_buffers(adec);
                 // A new tempo filter: the old one holds sound from before.
                 graphSpeed = 0;
@@ -762,6 +787,11 @@ struct Player::State {
                 }
                 rest([&] { return !quit && serial == mine; });
                 continue;
+            }
+            if (vi < 0 && !skipping) {
+                // A packet's own size: its place in a stitched file jumps.
+                std::lock_guard<std::mutex> l(mu);
+                rateBytes += k.p->size;
             }
             int r;
             for (int tries = 0; (r = avcodec_send_packet(adec, k.p)) == AVERROR(EAGAIN) && tries < 50;
@@ -784,8 +814,11 @@ struct Player::State {
                     if (vi < 0) {
                         // Sound alone goes at the server's pace, in file
                         // order: a damaged file's times can't be trusted.
+                        if (expect != NO_TIME && std::llabs(us - expect) > JUMP_US)
+                            byBytes = true;
                         drop = serial != mine || quit ||
-                               (skipping && us < skipUntil && skipUntil - us <= SKIP_SLACK_US);
+                               (!byBytes && skipping && us < skipUntil &&
+                                skipUntil - us <= SKIP_SLACK_US);
                         skipping = skipping && drop;
                         wait = false;
                     } else {
@@ -819,21 +852,20 @@ struct Player::State {
                     drop = lost = true;
                 if (!drop && sp != graphSpeed && !tempo(sp, f))
                     drop = true;
+                bool tempoed = false;
 #ifdef GH0ST_PLAYER_EXTRAS
                 if (!drop && graph) {
+                    tempoed = true;
                     if (lz_av_buffersrc_add_frame_flags(asrc, f, AV_BUFFERSRC_FLAG_KEEP_REF) >= 0)
                         while (lz_av_buffersink_get_frame(asink, g) >= 0) {
                             lost |= !out.write(reinterpret_cast<const int16_t *>(g->data[0]),
                                                g->nb_samples);
                             av_frame_unref(g);
                         }
-                    pace();
-                    av_frame_unref(f);
-                    continue;
                 }
 #endif
                 // Room for what a change of rate makes of these samples.
-                int room = drop ? 0 : swr_get_out_samples(swr, f->nb_samples);
+                int room = drop || tempoed ? 0 : swr_get_out_samples(swr, f->nb_samples);
                 if (room > 0) {
                     pcm.resize(size_t(room) * outCh);
                     uint8_t *dst = reinterpret_cast<uint8_t *>(pcm.data());
@@ -844,11 +876,22 @@ struct Player::State {
                 pace();
                 if (!drop && vi < 0) {
                     // Sound alone keeps the time.
+                    int64_t len = f->sample_rate > 0
+                                      ? int64_t(f->nb_samples) * 1000000 / f->sample_rate
+                                      : 0;
                     std::lock_guard<std::mutex> l(mu);
-                    status.posMs = us / 1000;
-                    checkRepeat(us);
-                    if (us / 1000000 != lastSecond) {
-                        lastSecond = us / 1000000;
+                    rateUs += len;
+                    int64_t at = byBytes ? playedUs : us;
+                    playedUs = at + len;
+                    // Less sound than this gives a length that swings.
+                    if (byBytes && fileBytes > 0 && rateUs >= 5000000 && rateBytes > 0)
+                        status.durMs =
+                            std::max(playedUs, int64_t(double(fileBytes) * rateUs / rateBytes)) /
+                            1000;
+                    status.posMs = at / 1000;
+                    checkRepeat(at);
+                    if (at / 1000000 != lastSecond) {
+                        lastSecond = at / 1000000;
                         tell();
                     }
                 }
@@ -875,6 +918,9 @@ struct Player::State {
         }
         status.ended = true;
         paused = true;
+        // Played out, the sound played is the length.
+        if (byBytes)
+            status.durMs = status.posMs = playedUs / 1000;
         pausedAt = status.posMs * 1000;
         tell();
     }
@@ -1183,6 +1229,11 @@ bool Player::open(const std::string &path, int w, int h, const Options &o, std::
         s.openSubs(s.outW, s.outH);
     if (s.fmt->duration > 0)
         s.status.durMs = s.fmt->duration / (AV_TIME_BASE / 1000);
+    if (s.vi < 0 && s.fmt->pb) {
+        s.fileBytes = std::max<int64_t>(0, avio_size(s.fmt->pb));
+        // Sound with no length has no times to go by either.
+        s.byBytes = s.fmt->duration <= 0 && s.fileBytes > 0;
+    }
     s.vDone = s.vi < 0;
     s.aDone = s.ai < 0;
     s.lag = s.sound ? 100000 : 0;
@@ -1261,7 +1312,8 @@ void Player::seek(int64_t ms)
         return;
     State &s = *s_;
     std::lock_guard<std::mutex> l(s.mu);
-    if (s.status.durMs > 0)
+    // A length from the bytes is a guess: a seek may go past it.
+    if (s.status.durMs > 0 && !s.byBytes)
         ms = std::min(ms, s.status.durMs);
     s.seekTo = std::max<int64_t>(0, ms);
     s.status.posMs = s.seekTo;
