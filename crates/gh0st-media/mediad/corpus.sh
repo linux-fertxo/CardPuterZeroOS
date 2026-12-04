@@ -139,6 +139,12 @@ ff -f lavfi -i sine=frequency=330:duration=8 -c:a flac whole.flac
 n=$(wc -c <whole.flac)
 { head -c $((n * 4 / 10)) whole.flac; tail -c +$((n * 7 / 10)) whole.flac; } >jump-ahead.flac
 { head -c $((n * 6 / 10)) whole.flac; tail -c +$((n * 3 / 10)) whole.flac; } >jump-back.flac
+# Worse: no header, and pieces of 2.4 s each out of order, the first from
+# the middle. Some downloads on the device are only this.
+ff -f lavfi -i sine=frequency=330:duration=12 -c:a flac whole.flac
+n=$(wc -c <whole.flac)
+cut() { tail -c +$((n * $1 / 100 + 1)) whole.flac | head -c $((n * 20 / 100)); }
+{ cut 50; cut 10; cut 75; } >stitched.flac
 rm whole.flac
 # Sound with no cover anywhere near it.
 mkdir -p nocover

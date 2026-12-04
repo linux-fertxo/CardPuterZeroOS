@@ -72,9 +72,9 @@ const size_t VIDEO_AHEAD = 90;
 const size_t AUDIO_AHEAD = 400;
 // A picture this late is dropped rather than shown.
 const int64_t LATE_US = 70000;
-// Sound alone whose time moves this far from the last frame's end has
-// come to a damaged stretch: the clock follows it.
-const int64_t JUMP_US = 1000000;
+// Sound alone, after a seek: frames this far before the target are skipped.
+// A damaged file's later pieces can carry any time, so further back plays.
+const int64_t SKIP_SLACK_US = 10000000;
 const int64_t NO_TIME = INT64_MIN;
 // Packets sent with no picture out: the decoder has stopped.
 const int STALL_PACKETS = 60;
@@ -731,6 +731,8 @@ struct Player::State {
         std::vector<int16_t> pcm;
         // Where the last frame ended, so a frame with no time goes after it.
         int64_t expect = NO_TIME;
+        // Sound alone skips once after a seek, up to the first frame it plays.
+        bool skipping = false;
         // Paused or played out, the stream closes so the codec can sleep.
         auto rest = [&](auto until) {
             std::unique_lock<std::mutex> l(mu);
@@ -744,6 +746,7 @@ struct Player::State {
         while (next(aq, k, mine, seeked)) {
             if (seeked) {
                 expect = NO_TIME;
+                skipping = true;
                 avcodec_flush_buffers(adec);
                 // A new tempo filter: the old one holds sound from before.
                 graphSpeed = 0;
@@ -778,35 +781,53 @@ struct Player::State {
                     std::lock_guard<std::mutex> l(mu);
                     if (us == NO_TIME)
                         us = skipUntil;
-                    drop = us < skipUntil || serial != mine || quit;
-                    // Sound alone is the clock: a jump in a damaged file
-                    // moves it, so nothing waits out the gap or drops.
-                    if (!drop && vi < 0 && !paused && expect != NO_TIME &&
-                        std::llabs(us - expect) > JUMP_US)
-                        base -= (us - expect) * 100 / speed;
-                    // Far behind the picture (a slow card): catch up.
-                    drop = drop || mediaUs() - us > 200000;
-                    wait = !drop && us - mediaUs() > 200000;
+                    if (vi < 0) {
+                        // Sound alone goes at the server's pace, in file
+                        // order: a damaged file's times can't be trusted.
+                        drop = serial != mine || quit ||
+                               (skipping && us < skipUntil && skipUntil - us <= SKIP_SLACK_US);
+                        skipping = skipping && drop;
+                        wait = false;
+                    } else {
+                        drop = us < skipUntil || serial != mine || quit;
+                        // Far behind the picture (a slow card): catch up.
+                        drop = drop || mediaUs() - us > 200000;
+                        wait = !drop && us - mediaUs() > 200000;
+                    }
                     sp = speed;
                 }
                 if (f->sample_rate > 0)
                     expect = us + int64_t(f->nb_samples) * 1000000 / f->sample_rate;
+                // Sound the server refused keeps the song's pace anyway: with
+                // sound alone, a dead server must not run the file out at once.
+                bool lost = false;
+                auto pace = [&] {
+                    if (vi >= 0 || !lost || f->sample_rate <= 0)
+                        return;
+                    int64_t len = std::min<int64_t>(
+                        int64_t(f->nb_samples) * 1000000 / f->sample_rate, 1000000);
+                    std::unique_lock<std::mutex> l(mu);
+                    cv.wait_for(l, std::chrono::microseconds(len * 100 / sp),
+                                [&] { return quit || serial != mine; });
+                };
                 if (wait && !waitFor(us - 100000, mine))
                     drop = true;
                 std::string why;
                 if (!drop && !resampler(f->format, f->ch_layout, f->sample_rate))
                     drop = true;
                 if (!drop && !out.isOpen() && !out.open(outRate, outCh, why))
-                    drop = true;
+                    drop = lost = true;
                 if (!drop && sp != graphSpeed && !tempo(sp, f))
                     drop = true;
 #ifdef GH0ST_PLAYER_EXTRAS
                 if (!drop && graph) {
                     if (lz_av_buffersrc_add_frame_flags(asrc, f, AV_BUFFERSRC_FLAG_KEEP_REF) >= 0)
                         while (lz_av_buffersink_get_frame(asink, g) >= 0) {
-                            out.write(reinterpret_cast<const int16_t *>(g->data[0]), g->nb_samples);
+                            lost |= !out.write(reinterpret_cast<const int16_t *>(g->data[0]),
+                                               g->nb_samples);
                             av_frame_unref(g);
                         }
+                    pace();
                     av_frame_unref(f);
                     continue;
                 }
@@ -818,8 +839,9 @@ struct Player::State {
                     uint8_t *dst = reinterpret_cast<uint8_t *>(pcm.data());
                     int n = swr_convert(swr, &dst, room, f->extended_data, f->nb_samples);
                     if (n > 0)
-                        out.write(pcm.data(), n);
+                        lost = !out.write(pcm.data(), n);
                 }
+                pace();
                 if (!drop && vi < 0) {
                     // Sound alone keeps the time.
                     std::lock_guard<std::mutex> l(mu);
@@ -1209,6 +1231,16 @@ void Player::pause(bool on)
             s.pausedAt = s.mediaUs();
             s.paused = true;
             s.status.paused = true;
+            s.cv.notify_all();
+            s.tell();
+            return;
+        }
+        if (s.vi < 0 && !s.status.ended) {
+            // Sound alone plays on from where it stopped. A seek would
+            // trust the file's times, which a damaged file gets wrong.
+            s.paused = false;
+            s.status.paused = false;
+            s.rebase(s.pausedAt);
             s.cv.notify_all();
             s.tell();
             return;

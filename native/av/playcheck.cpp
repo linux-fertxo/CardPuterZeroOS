@@ -7,12 +7,15 @@
 // a loop, A to B and a step, refuses a 4K video, and in the media helper's
 // build checks speed and subtitles:
 //   out/playcheck --more CORPUS_DIR
+// --play follows one file from FROM_MS, a line a second, to its end:
+//   out/playcheck --play FILE [FROM_MS]
 #include "player.h"
 
 #include <chrono>
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <poll.h>
 #include <thread>
@@ -136,6 +139,63 @@ int more(const std::string &dir, int wakeW)
     };
     through("jump-ahead.flac", 5000, 6600, "a FLAC whose time jumps ahead plays through, no gap");
     through("jump-back.flac", 9500, 11400, "a FLAC whose time jumps back plays all of its sound");
+    // Pieces with no header, out of order, the first from 6 s on: about
+    // 7.2 s of sound, from the start, and on after a pause.
+    auto ms_since = [](std::chrono::steady_clock::time_point t0) {
+        return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now() - t0)
+            .count();
+    };
+    if (open("stitched.flac", plain)) {
+        auto t0 = std::chrono::steady_clock::now();
+        watch(p, 1500);
+        check(last.posMs > 0 && !last.ended, "a FLAC that starts mid-song sounds at once");
+        for (int i = 0; i < 90 && !last.ended; i++)
+            watch(p, 100);
+        long long ms = ms_since(t0);
+        printf("     stitched.flac ended after %lld ms\n", ms);
+        check(last.ended && ms >= 6500 && ms <= 8500, "it plays every piece once, in file order");
+    }
+    if (open("stitched.flac", plain)) {
+        watch(p, 2000);
+        p.pause(true);
+        watch(p, 500);
+        p.pause(false);
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 90 && !last.ended; i++)
+            watch(p, 100);
+        long long ms = ms_since(t0);
+        printf("     after the pause it ended after %lld ms\n", ms);
+        check(last.ended && ms >= 4500, "after a pause it plays on to its end");
+    }
+    // A good sound file still seeks where it is asked, at open and in play.
+    for (const char *name : {"song.mp3", "song.flac", "lossless.m4a", "song.ogg", "song.opus"}) {
+        Player::Options from;
+        from.startMs = 1500;
+        if (!open(name, from))
+            continue;
+        watch(p, 300);
+        bool start = last.posMs >= 1400 && last.posMs <= 2200;
+        p.seek(500);
+        watch(p, 300);
+        bool back = last.posMs >= 400 && last.posMs <= 1200 && !last.ended;
+        check(start && back, (std::string(name) + " seeks where it is asked").c_str());
+    }
+    // The server gone after the open: the song still takes its time, so a
+    // queue doesn't run through every song at once.
+    Player::Options held;
+    held.paused = true;
+    if (open("song.mp3", held)) {
+        setenv("GH0ST_STUB_SOUND", "off", 1);
+        p.pause(false);
+        auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 50 && !last.ended; i++)
+            watch(p, 100);
+        long long ms = ms_since(t0);
+        printf("     with no server it ended after %lld ms\n", ms);
+        check(last.ended && ms >= 2500, "with no sound server, sound alone keeps its pace");
+    }
+    unsetenv("GH0ST_STUB_SOUND");
     last = Player::Status();
     check(!p.open(dir + "/4k.mp4", 320, 170, plain, why) && why == "too big to play here",
           "a video past twice 1080p is refused");
@@ -200,10 +260,37 @@ int more(const std::string &dir, int wakeW)
 
 } // namespace
 
+// Where a file stops, and why: its end, an error, or neither in time.
+int follow(const std::string &path, int64_t from, int wakeW)
+{
+    Player p(wakeW);
+    Player::Options o;
+    o.startMs = from;
+    std::string why;
+    if (!p.open(path, 320, 170, o, why))
+        return printf("open: %s\n", why.c_str()), 1;
+    int64_t idle = 0, was = -1;
+    for (;;) {
+        pump(p, 1000);
+        printf("%7.1f s of %.1f%s%s%s\n", last.posMs / 1000.0, last.durMs / 1000.0,
+               last.paused ? " paused" : "", last.ended ? " ended" : "",
+               last.error.empty() ? "" : (" error: " + last.error).c_str());
+        fflush(stdout);
+        if (last.ended || !last.error.empty())
+            return 0;
+        idle = last.posMs == was ? idle + 1 : 0;
+        was = last.posMs;
+        if (idle >= 10)
+            return printf("stuck\n"), 1;
+    }
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 2 && argc != 3)
-        return fprintf(stderr, "usage: playcheck in.mp4 [broken.mp4] | --more CORPUS_DIR\n"), 2;
+    if (argc < 2 || argc > 4)
+        return fprintf(stderr, "usage: playcheck in.mp4 [broken.mp4] | --more CORPUS_DIR | "
+                               "--play FILE [FROM_MS]\n"),
+               2;
     int fds[2];
     if (pipe(fds))
         return 1;
@@ -211,6 +298,8 @@ int main(int argc, char **argv)
     fcntl(wakeR, F_SETFL, O_NONBLOCK);
     if (std::string(argv[1]) == "--more")
         return more(argv[2], fds[1]);
+    if (std::string(argv[1]) == "--play")
+        return follow(argv[2], argc == 4 ? strtoll(argv[3], nullptr, 10) : 0, fds[1]);
     Player p(fds[1]);
     std::string why;
     if (!p.open(argv[1], 302, 170, why))
