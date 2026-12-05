@@ -1,5 +1,5 @@
-//! BlueZ's errors in words. `crate::bluez` talks to BlueZ; this only says
-//! what went wrong.
+//! BlueZ's errors in words, and a device's kind as an icon and a word.
+//! `crate::bluez` talks to BlueZ; this only says what it has.
 
 /// A failed pair, connect, disconnect or forget of `name`, from BlueZ's
 /// error name and text: what to do next, where there is something to do.
@@ -25,6 +25,45 @@ pub fn explain(err: &str, name: &str) -> String {
         "Bluetooth is off".into()
     } else {
         format!("Couldn't reach {name}")
+    }
+}
+
+/// BlueZ's `Icon` as a Lucide icon for the row.
+pub fn icon(kind: &str, connected: bool) -> &'static str {
+    if connected {
+        return "check";
+    }
+    match kind {
+        "input-gaming" => "gamepad-2",
+        "input-keyboard" => "keyboard",
+        "input-mouse" => "mouse",
+        "input-tablet" => "tablet",
+        "audio-headset" | "audio-headphones" | "audio-card" => "volume-2",
+        "phone" => "smartphone",
+        "computer" => "laptop",
+        "camera-photo" | "camera-video" => "camera",
+        "printer" => "file",
+        "network-wireless" => "wifi",
+        _ => "bluetooth",
+    }
+}
+
+/// What BlueZ's `Icon` is, in words, for a device with no name.
+pub fn kind(kind: &str) -> &'static str {
+    match kind {
+        "input-gaming" => "Gamepad",
+        "input-keyboard" => "Keyboard",
+        "input-mouse" => "Mouse",
+        "input-tablet" => "Tablet",
+        "audio-headset" => "Headset",
+        "audio-headphones" => "Headphones",
+        "audio-card" => "Speaker",
+        "phone" => "Phone",
+        "computer" => "Computer",
+        "camera-photo" | "camera-video" => "Camera",
+        "printer" => "Printer",
+        "network-wireless" => "Network",
+        _ => "Bluetooth device",
     }
 }
 
@@ -55,5 +94,16 @@ mod tests {
             say("org.bluez.Error.Failed: Input/output error"),
             "Couldn't reach JBL"
         );
+    }
+
+    #[test]
+    fn a_gamepad_has_a_gamepad_icon_and_a_word() {
+        assert_eq!(icon("input-gaming", false), "gamepad-2");
+        assert_eq!(icon("input-gaming", true), "check");
+        assert_eq!(kind("input-gaming"), "Gamepad");
+        assert_eq!(icon("audio-card", false), "volume-2");
+        assert_eq!(kind("audio-card"), "Speaker");
+        assert_eq!(icon("", false), "bluetooth");
+        assert_eq!(kind(""), "Bluetooth device");
     }
 }

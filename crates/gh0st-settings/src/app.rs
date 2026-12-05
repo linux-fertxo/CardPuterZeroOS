@@ -1974,6 +1974,7 @@ impl Settings {
                 path: d.path.clone(),
                 mac: d.address.clone(),
                 name: d.name.clone(),
+                icon: d.icon.clone(),
                 paired: d.paired,
                 connected: d.connected,
             })
