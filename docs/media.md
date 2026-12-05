@@ -161,7 +161,7 @@ Playing:
 | App to helper | Helper to app |
 |---|---|
 | `play open ID W H FLAGS PATH` | `frame SLOT SEQ W H` for each picture, `play ID POS DUR STATE DROPPED SLOW` each second and on a change |
-| `play next ID PATH` | opens the next track now; it plays the moment this one ends, and `play` then names it |
+| `play next ID PATH` | opens the next track now; it plays the moment this one ends, and `play` then names it. If it won't open, `playerr ID WHY` comes at once and the app names the song after it |
 | `play pause`, `play resume`, `play stop` | |
 | `play seek MS`, `play step` | a step shows the next picture while paused |
 | `play speed PERCENT` | 50 to 200, the sound at its own pitch |
