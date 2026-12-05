@@ -90,6 +90,8 @@ pub enum Event {
     AskEnded,
     /// The adapter's power could not change.
     PowerFailed(String),
+    /// BlueZ would not start the scan. The page says what to do.
+    ScanFailed(String),
     /// No BlueZ, or it stopped.
     Failed(String),
 }
@@ -99,6 +101,7 @@ enum Call {
     Quiet,
     Objects,
     Power,
+    Scan(bool),
     Pair(String),
     /// A connect, and whether a pairing started it.
     Connect(String, bool),
@@ -299,6 +302,16 @@ impl Bluez {
             Call::Power => {
                 if let Some(e) = err.filter(|e| !e.contains("Busy") && !e.contains("InProgress")) {
                     out.push(Event::PowerFailed(e));
+                }
+            }
+            Call::Scan(on) => {
+                if let Some(e) = err {
+                    // A discovery the kernel still thinks is running says
+                    // Busy; the page then says to power Bluetooth off and on.
+                    self.scanning = false;
+                    if on {
+                        out.push(Event::ScanFailed(e));
+                    }
                 }
             }
             Call::Pair(path) => {
@@ -691,7 +704,7 @@ impl Bluez {
         } else {
             "StopDiscovery"
         };
-        self.call(Message::call(BLUEZ, &a, ADAPTER, member), Call::Quiet);
+        self.call(Message::call(BLUEZ, &a, ADAPTER, member), Call::Scan(on));
         self.flush();
     }
 

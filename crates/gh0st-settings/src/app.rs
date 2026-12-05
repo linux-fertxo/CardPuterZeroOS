@@ -2043,6 +2043,10 @@ impl Settings {
                     cx.toast(&format!("Type {code:06} on {name}, then Enter"));
                 }
                 BtEvent::AskEnded => cx.toast("Pairing stopped"),
+                BtEvent::ScanFailed(why) => {
+                    self.bt_scan = None;
+                    cx.toast(&bt::scan_failed(&why));
+                }
                 BtEvent::PowerFailed(_) => fail(cx, "Bluetooth didn't turn on"),
                 BtEvent::Failed(why) => {
                     if self.top().0 == PageId::Bluetooth {

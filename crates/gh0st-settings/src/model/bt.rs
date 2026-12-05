@@ -28,6 +28,18 @@ pub fn explain(err: &str, name: &str) -> String {
     }
 }
 
+/// A failed scan, from BlueZ's error name and text: what to do next.
+pub fn scan_failed(err: &str) -> String {
+    let has = |words: &[&str]| words.iter().any(|w| err.contains(w));
+    if has(&["Busy", "InProgress"]) {
+        "Bluetooth is busy. Turn it off and on".into()
+    } else if has(&["NotReady"]) {
+        "Bluetooth is off".into()
+    } else {
+        "Couldn't scan for devices. Try again".into()
+    }
+}
+
 /// BlueZ's `Icon` as a Lucide icon for the row.
 pub fn icon(kind: &str, connected: bool) -> &'static str {
     if connected {
@@ -93,6 +105,19 @@ mod tests {
         assert_eq!(
             say("org.bluez.Error.Failed: Input/output error"),
             "Couldn't reach JBL"
+        );
+    }
+
+    #[test]
+    fn a_busy_scan_says_to_power_it_off_and_on() {
+        assert_eq!(
+            scan_failed("org.bluez.Error.InProgress: Operation already in progress"),
+            "Bluetooth is busy. Turn it off and on"
+        );
+        assert_eq!(scan_failed("org.bluez.Error.NotReady"), "Bluetooth is off");
+        assert_eq!(
+            scan_failed("org.bluez.Error.Failed"),
+            "Couldn't scan for devices. Try again"
         );
     }
 
