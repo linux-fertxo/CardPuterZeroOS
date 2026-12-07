@@ -986,6 +986,10 @@ fn report(rep: &mut Reporter, s: &apt::Status) {
             if what.starts_with("Installed ") {
                 p.n = (p.n + 1).min(p.m.max(1));
             }
+            // A big upgrade unpacks every package before it configures any,
+            // so "Installed" alone would hold the count at 1 for most of it.
+            let done = (percent.clamp(0.0, 100.0) * p.m as f32 / 100.0) as u32;
+            p.n = p.n.max(done.min(p.m));
             p.percent = Some(percent.clamp(0.0, 100.0) as u8);
             if !rep.keep_item {
                 p.item = pkg.clone();
@@ -1374,6 +1378,30 @@ mod tests {
             &apt::status("pmstatus:x:95.0:Installed x (arm64)"),
         );
         assert_eq!((rep.p.n, rep.p.m, rep.p.item.as_str()), (2, 2, "x"));
+        std::mem::forget(rep);
+    }
+
+    #[test]
+    fn unpacking_alone_moves_the_count() {
+        let mut rep = Reporter::new(true);
+        rep.p.m = 174;
+        for (pct, pkg) in [(1.0, "a"), (20.0, "b"), (45.5, "c")] {
+            report(
+                &mut rep,
+                &apt::status(&format!("pmstatus:{pkg}:{pct}:Unpacking {pkg} (arm64)")),
+            );
+        }
+        assert_eq!(rep.p.n, 79);
+        report(
+            &mut rep,
+            &apt::status("pmstatus:c:10.0:Unpacking c (arm64)"),
+        );
+        assert_eq!(rep.p.n, 79, "the count never goes back");
+        report(
+            &mut rep,
+            &apt::status("pmstatus:z:100.0:Installed z (arm64)"),
+        );
+        assert_eq!(rep.p.n, 174);
         std::mem::forget(rep);
     }
 }
