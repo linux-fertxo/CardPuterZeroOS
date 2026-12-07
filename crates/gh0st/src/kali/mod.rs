@@ -605,7 +605,15 @@ unpacked 231564091
         assert!(session.is_some());
         assert!(lock(&p, true).unwrap().is_none());
         drop(session);
-        assert!(lock(&p, true).unwrap().is_some());
+        // Another test's child may hold the fd until it execs.
+        let free = (0..50).any(|_| {
+            let got = lock(&p, true).unwrap().is_some();
+            if !got {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            got
+        });
+        assert!(free);
         let _ = std::fs::remove_dir_all(&d);
     }
 
