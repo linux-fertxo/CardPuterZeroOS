@@ -77,6 +77,29 @@ fn take_link() -> Option<Link> {
     Link::from_fd(unsafe { OwnedFd::from_raw_fd(n) }).ok()
 }
 
+/// Blocks Bluetooth that an app turned on in an earlier boot and could not
+/// turn off before the power went (`rfkill::borrowed_path`).
+fn undo_borrowed_bluetooth() {
+    use gh0st_core::rfkill;
+    let (Some(mark), Some(boot)) = (rfkill::borrowed_path(), rfkill::boot_time()) else {
+        return;
+    };
+    if !rfkill::borrowed_before(&mark, boot) {
+        return;
+    }
+    let blocked = rfkill::set(rfkill::Radio::Bluetooth, true).is_ok()
+        || std::process::Command::new("pkexec")
+            .args(["/usr/libexec/gh0st-helper", "rfkill", "bluetooth", "off"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+    if blocked {
+        rfkill::mark_borrowed(false);
+    }
+}
+
 pub fn main(args: &[String]) -> i32 {
     let test = match args {
         [] => false,
@@ -92,6 +115,9 @@ pub fn main(args: &[String]) -> i32 {
     if !test && link.is_none() {
         eprintln!("gh0st session: no shell link ({ENV}); run by the shell");
         return 2;
+    }
+    if !test {
+        undo_borrowed_bluetooth();
     }
     let mut conn = match Conn::session() {
         Ok(c) => c,

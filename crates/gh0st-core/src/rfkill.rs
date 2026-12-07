@@ -56,9 +56,64 @@ pub fn blocked(root: &std::path::Path, radio: Radio) -> bool {
         .any(|d| read(d.join("type")).trim() == kind && read(d.join("soft")).trim() == "1")
 }
 
+/// `~/.local/state/gh0st/bluetooth-borrowed`: an app turned Bluetooth on
+/// for itself and has not turned it off yet. A power off can't save that
+/// off (systemd-rfkill conflicts with shutdown.target, and a flat battery
+/// saves nothing), so the session undoes a mark left from an earlier boot.
+pub fn borrowed_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(std::path::PathBuf::from(home).join(".local/state/gh0st/bluetooth-borrowed"))
+}
+
+/// Sets or clears the mark. Best effort: without it, only a power off
+/// with the radio borrowed goes wrong, as before.
+pub fn mark_borrowed(on: bool) {
+    let Some(path) = borrowed_path() else { return };
+    if on {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&path, b"");
+    } else {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Whether the mark at `path` comes from before `boot`, the kernel's
+/// `btime`: a session restarted while an app holds the radio leaves it be.
+pub fn borrowed_before(path: &std::path::Path, boot: std::time::SystemTime) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t < boot)
+}
+
+/// When this boot began, from `btime` in `/proc/stat`.
+pub fn boot_time() -> Option<std::time::SystemTime> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let secs = stat
+        .lines()
+        .find_map(|l| l.strip_prefix("btime "))?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_counts_only_from_an_earlier_boot() {
+        let path = std::env::temp_dir().join(format!("gh0st-borrowed-{}", std::process::id()));
+        let now = std::time::SystemTime::now();
+        let hour = std::time::Duration::from_secs(3600);
+        assert!(!borrowed_before(&path, now), "no mark");
+        std::fs::write(&path, b"").unwrap();
+        assert!(borrowed_before(&path, now + hour), "left before this boot");
+        assert!(!borrowed_before(&path, now - hour), "set during this boot");
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn wlan_on_needs_both_switches_open_and_blocked_reads_soft() {

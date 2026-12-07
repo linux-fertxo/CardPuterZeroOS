@@ -295,6 +295,9 @@ impl Shared {
         // The state before the app touched it, not after a first try.
         if !self.radio_ours {
             self.radio_was_blocked = (self.radio_blocked)();
+            if self.radio_was_blocked && self.helpers {
+                gh0st_core::rfkill::mark_borrowed(true);
+            }
         }
         self.radio_ours = true;
         if (self.radio)(false).is_ok() {
@@ -311,14 +314,22 @@ impl Shared {
     /// here.
     fn block_radio(&mut self) {
         if (self.radio)(true).is_ok() || !self.helpers {
+            if self.helpers {
+                gh0st_core::rfkill::mark_borrowed(false);
+            }
             return;
         }
-        let _ = std::process::Command::new("pkexec")
+        let blocked = std::process::Command::new("pkexec")
             .args([HELPER, "rfkill", "bluetooth", "off"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .status();
+            .status()
+            .is_ok_and(|s| s.success());
+        // During a power off this fails; the mark stays for the next boot.
+        if blocked {
+            gh0st_core::rfkill::mark_borrowed(false);
+        }
     }
 
     fn job(&mut self, job: Job, e: JobEvent, cx: &mut Cx) {
