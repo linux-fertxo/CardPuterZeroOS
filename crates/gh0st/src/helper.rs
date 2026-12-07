@@ -1108,7 +1108,22 @@ fn act(v: Verb) -> Result<(), String> {
                 logging_conf(level).as_bytes(),
             )
             .map_err(|e| format!("{LOGGING_CONF}: {e}"))?;
-            run(&["systemctl", "restart", "systemd-journald"])
+            run(&["systemctl", "restart", "systemd-journald"])?;
+            if level != "off" {
+                // With logs off at boot, tmpfiles found no journal folder to
+                // give the systemd-journal group, and nothing asked journald
+                // to move to /var. Both wait for a reboot otherwise.
+                let _ = run(&[
+                    "systemd-tmpfiles",
+                    "--create",
+                    "--prefix",
+                    "/run/log/journal",
+                    "--prefix",
+                    "/var/log/journal",
+                ]);
+                let _ = run(&["journalctl", "--flush"]);
+            }
+            Ok(())
         }
         Verb::Ssh(on) => {
             // The boot link without Debian's SysV sync (a Perl run, 2.6 s
