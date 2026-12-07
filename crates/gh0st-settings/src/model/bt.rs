@@ -60,6 +60,25 @@ pub fn icon(kind: &str, connected: bool) -> &'static str {
     }
 }
 
+/// A device's name, or what kind it is and the end of its address. A
+/// gamepad often has no name until it is connected.
+pub fn label(name: &str, mac: &str, icon: &str) -> String {
+    let name = name.trim();
+    // BlueZ may hand the address over as the name.
+    let named = !name.is_empty() && !name.replace('-', ":").eq_ignore_ascii_case(mac);
+    if named {
+        return name.to_string();
+    }
+    let kind = kind(icon);
+    let n = mac.len();
+    if n == 0 {
+        kind.to_string()
+    } else {
+        let end = if n > 5 { &mac[n - 5..] } else { mac };
+        format!("{kind} {end}")
+    }
+}
+
 /// What BlueZ's `Icon` is, in words, for a device with no name.
 pub fn kind(kind: &str) -> &'static str {
     match kind {

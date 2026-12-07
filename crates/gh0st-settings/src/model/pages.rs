@@ -119,30 +119,8 @@ impl Device {
     /// Its name, or what kind of device it is and the end of its address.
     /// A gamepad often has no name until it is connected.
     pub fn label(&self) -> String {
-        let name = self.name.trim();
-        if !name.is_empty() && !self.nameless() {
-            return name.to_string();
-        }
-        let kind = super::bt::kind(&self.icon);
-        if self.mac.is_empty() {
-            kind.to_string()
-        } else {
-            format!("{kind} {}", short_mac(&self.mac))
-        }
+        super::bt::label(&self.name, &self.mac, &self.icon)
     }
-
-    /// The name is empty, or BlueZ only had the address.
-    fn nameless(&self) -> bool {
-        let name = self.name.trim();
-        name.is_empty()
-            || (!self.mac.is_empty() && name.replace('-', ":").eq_ignore_ascii_case(&self.mac))
-    }
-}
-
-/// The last two octets, enough to tell two pads apart on a small row.
-fn short_mac(mac: &str) -> &str {
-    let n = mac.len();
-    if n > 5 { &mac[n - 5..] } else { mac }
 }
 
 /// One kind of file on the Default apps page.

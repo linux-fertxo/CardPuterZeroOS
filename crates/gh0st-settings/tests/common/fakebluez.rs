@@ -45,10 +45,13 @@ impl Dev {
 struct State {
     powered: bool,
     devices: Vec<Dev>,
+    /// StartDiscovery answers with this error while it is set.
+    scan_refuse: Arc<Mutex<Option<&'static str>>>,
 }
 
 pub struct Fake {
     pub log: Arc<Mutex<Vec<String>>>,
+    scan_refuse: Arc<Mutex<Option<&'static str>>>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -61,6 +64,11 @@ impl Fake {
 
     pub fn called(&self, what: &str) -> bool {
         self.calls().iter().any(|c| c == what)
+    }
+
+    /// Refuse the next scans, as a kernel that still thinks one runs does.
+    pub fn refuse_scan(&self, why: Option<&'static str>) {
+        *self.scan_refuse.lock().unwrap() = why;
     }
 }
 
@@ -79,9 +87,15 @@ pub fn start(powered: bool, devices: Vec<Dev>) -> (Conn, Fake) {
     let log = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
     let (log2, stop2) = (log.clone(), stop.clone());
+    let scan_refuse = Arc::new(Mutex::new(None));
+    let scan_refuse2 = scan_refuse.clone();
     let thread = std::thread::spawn(move || {
         let mut conn = Conn::raw(b).unwrap();
-        let mut st = State { powered, devices };
+        let mut st = State {
+            powered,
+            devices,
+            scan_refuse: scan_refuse2,
+        };
         while !stop2.load(Ordering::SeqCst) {
             let mut fds = [gh0st_core::rt::pollfd(conn.fd())];
             let _ = gh0st_core::rt::wait(&mut fds, Some(gh0st_core::rt::now_ms() + 20));
@@ -100,6 +114,7 @@ pub fn start(powered: bool, devices: Vec<Dev>) -> (Conn, Fake) {
         Conn::raw(a).unwrap(),
         Fake {
             log,
+            scan_refuse,
             stop,
             thread: Some(thread),
         },
@@ -204,6 +219,10 @@ fn handle(conn: &mut Conn, st: &mut State, log: &Mutex<Vec<String>>, m: Message)
         }
         "StartDiscovery" => {
             log.lock().unwrap().push(format!("{member} {path}"));
+            if let Some(err) = *st.scan_refuse.lock().unwrap() {
+                let _ = conn.send(Message::error(&m, err, "a discovery runs"));
+                return;
+            }
             let _ = conn.send(reply);
             changed(
                 conn,

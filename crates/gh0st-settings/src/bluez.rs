@@ -253,8 +253,24 @@ impl Bluez {
         self.adapter = None;
         self.powered = false;
         self.scanning = false;
+        self.waiting = false;
         self.busy = None;
         self.devices.clear();
+    }
+
+    /// The adapter went off: nothing in flight can end well. Turning it off
+    /// and on is the page's cure for a stuck discovery, so it must end the
+    /// operation too, or the page says "One moment" for good.
+    fn off(&mut self, out: &mut Vec<Event>) {
+        self.scanning = false;
+        self.waiting = false;
+        if let Some((_, op, name)) = self.busy.take() {
+            out.push(Event::Done {
+                op,
+                name,
+                err: Some("org.bluez.Error.NotReady".into()),
+            });
+        }
     }
 
     pub fn dead(&self) -> bool {
@@ -310,6 +326,12 @@ impl Bluez {
                     // Busy; the page then says to power Bluetooth off and on.
                     self.scanning = false;
                     if on {
+                        // A pairing waited on this scan. It can never find
+                        // its device now, and holding `busy` would turn
+                        // every later change into "One moment".
+                        if std::mem::take(&mut self.waiting) {
+                            self.busy = None;
+                        }
                         out.push(Event::ScanFailed(e));
                     }
                 }
@@ -318,18 +340,13 @@ impl Bluez {
                 // Paired before, by BlueZ's count: connect all the same.
                 let paired = err.as_ref().is_none_or(|e| e.contains("AlreadyExists"));
                 self.pairable(false);
-                // A BLE input device often pairs on connect. Try that
-                // before calling a refused Pair the end: a gamepad is the
-                // common case, and BlueZ says Pair is unsupported for it.
-                let input = self
-                    .device(&path)
-                    .is_some_and(|d| d.icon.starts_with("input-"));
-                let retry = input
-                    && err
-                        .as_ref()
-                        .is_some_and(|e| !e.contains("Rejected") && !e.contains("Canceled"));
+                // BlueZ says Pair is not a thing for a BLE input device: a
+                // pad like that bonds on connect. A refusal is not that.
+                let retry = err.as_ref().is_some_and(|e| e.contains("NotSupported"))
+                    && self
+                        .device(&path)
+                        .is_some_and(|d| d.icon.starts_with("input-"));
                 if paired || retry {
-                    self.trust(&path);
                     let c = Message::call(BLUEZ, &path, DEVICE, "Connect");
                     self.call(c, Call::Connect(path, true));
                 } else {
@@ -337,6 +354,11 @@ impl Bluez {
                 }
             }
             Call::Connect(path, paired) => {
+                // Trusted only once the bond is there: a Pair that failed
+                // left an unpaired device trusted otherwise.
+                if paired && err.is_none() {
+                    self.trust(&path);
+                }
                 let op = if paired { Op::Pair } else { Op::Connect };
                 self.done(op, &path, err, out);
             }
@@ -359,11 +381,10 @@ impl Bluez {
         out.push(Event::Changed);
     }
 
-    /// The name a device shows, or its address.
+    /// The name a device shows, or its row's label when BlueZ had none.
     pub fn name_of(&self, path: &str) -> String {
         match self.device(path) {
-            Some(d) if !d.name.is_empty() => d.name.clone(),
-            Some(d) => d.address.clone(),
+            Some(d) => crate::model::bt::label(&d.name, &d.address, &d.icon),
             None => path.rsplit("dev_").next().unwrap_or(path).replace('_', ":"),
         }
     }
@@ -407,7 +428,7 @@ impl Bluez {
                     if let Some(on) = flag(changed, "Powered") {
                         self.powered = on;
                         if !on {
-                            self.scanning = false;
+                            self.off(out);
                         }
                     }
                     if let Some(on) = flag(changed, "Discovering") {
@@ -478,6 +499,7 @@ impl Bluez {
                 self.bluez = None;
                 self.powered = false;
                 self.scanning = false;
+                self.waiting = false;
                 self.busy = None;
                 if let Some(old) = self.asking.take() {
                     self.send_msg(Message::error(&old, REJECTED, "BlueZ restarted"));

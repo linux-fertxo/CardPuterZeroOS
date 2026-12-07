@@ -37,8 +37,8 @@ fn scan_pair_and_forget() {
         format!("Set {ADAPTER} Pairable=true"),
         format!("Pair {jbl_path}"),
         format!("Set {ADAPTER} Pairable=false"),
-        format!("Set {jbl_path} Trusted=true"),
         format!("Connect {jbl_path}"),
+        format!("Set {jbl_path} Trusted=true"),
     ];
     let at: Vec<usize> = order
         .iter()
@@ -97,11 +97,55 @@ fn a_nameless_gamepad_pairs_by_connecting() {
     d.keys("x\nenter").pump(400);
     assert!(bluez.called(&format!("Pair {path}")));
     assert!(bluez.called(&format!("Connect {path}")));
-    assert!(
-        d.toast().is_some_and(|t| t.starts_with("Paired with")),
-        "{:?}",
-        d.toast()
-    );
+    assert_eq!(d.toast(), Some("Paired with Gamepad EE:02"));
+}
+
+#[test]
+fn a_refused_scan_ends_the_pairing_that_waited() {
+    common::stub_tools();
+    let mut pad = Dev::new("AA:BB:CC:DD:EE:03", "");
+    pad.icon = "input-gaming".into();
+    pad.hidden = true;
+    let (conn, bluez) = fakebluez::start(true, vec![pad]);
+    let mut d = Driver::new(Settings::new().with_bluez(conn));
+    d.jobs(2000).pump(200);
+    d.keys("x\nx\nx\nenter").pump(200);
+    // A scan finds the pad; stopping it drops it, as BlueZ does with what
+    // it never paired. The page keeps the row for an input device.
+    d.keys("u").pump(200).wait(20_100).pump(200);
+    // Pairing looks for it again, and a discovery the kernel still thinks
+    // runs says Busy.
+    bluez.refuse_scan(Some("org.bluez.Error.InProgress"));
+    d.keys("x\nenter").pump(400);
+    assert_eq!(d.toast(), Some("Bluetooth is busy. Turn it off and on"));
+    // The pairing ended with the scan. Enter starts a new one, instead of
+    // "One moment" for good.
+    let start = format!("StartDiscovery {ADAPTER}");
+    let before = bluez.calls().iter().filter(|c| *c == &start).count();
+    d.keys("enter").pump(400);
+    let after = bluez.calls().iter().filter(|c| *c == &start).count();
+    assert_eq!(after, before + 1, "{:?}", bluez.calls());
+}
+
+#[test]
+fn a_refused_gamepad_pair_is_not_trusted() {
+    common::stub_tools();
+    let mut pad = Dev::new("AA:BB:CC:DD:EE:04", "");
+    pad.icon = "input-gaming".into();
+    pad.hidden = true;
+    // Pair is this pad's method, and it failed at authentication: another
+    // way in is not the answer, and it is not trusted either.
+    pad.refuse = Some("org.bluez.Error.AuthenticationFailed");
+    let path = pad.path.clone();
+    let (conn, bluez) = fakebluez::start(true, vec![pad]);
+    let mut d = Driver::new(Settings::new().with_bluez(conn));
+    d.jobs(2000).pump(200);
+    d.keys("x\nx\nx\nenter").pump(200);
+    d.keys("u").pump(200).wait(20_100).pump(200);
+    d.keys("x\nenter").pump(400);
+    assert_eq!(d.toast(), Some("Gamepad EE:04 refused to pair"));
+    assert!(!bluez.called(&format!("Set {path} Trusted=true")));
+    assert!(!bluez.called(&format!("Connect {path}")));
 }
 
 #[test]
