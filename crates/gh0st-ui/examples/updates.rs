@@ -35,6 +35,7 @@ fn top<'a>(icon: &'a str, title: &'a str) -> Status<'a> {
         }),
         net: Net::Wifi(3),
         bluetooth: false,
+        tools: false,
         notices: 0,
     }
 }

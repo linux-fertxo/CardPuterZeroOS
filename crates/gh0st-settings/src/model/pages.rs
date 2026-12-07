@@ -159,6 +159,9 @@ pub struct AppRow {
     /// One of ours: it takes keys from the shell, so it has no switch for
     /// the device's keyboard.
     pub ours: bool,
+    /// It asks for Network tools (`X-Gh0st-Permissions=nettools`), so it
+    /// has their switch.
+    pub nettools: bool,
 }
 
 /// An app's sandbox rows: the switch, and what it may reach inside.
@@ -209,6 +212,15 @@ fn isolation_rows(a: &AppRow) -> Vec<Item> {
                 Act::Set(Setting::AppKeyboard(f())),
             ));
         }
+    }
+    // In a sandbox or not: the helper checks the grant either way.
+    if a.nettools {
+        rows.push(Item::new(
+            "crosshair",
+            "Network tools",
+            Value::Toggle(iso.grants.nettools),
+            Act::Set(Setting::AppNetTools(f())),
+        ));
     }
     // In a sandbox or not: the bridge loads either way.
     if a.input_methods {
@@ -2460,6 +2472,37 @@ mod tests {
         let on: Vec<Value> = (0..2).map(|i| p.item(i).unwrap().value.clone()).collect();
         assert_eq!(on, [false, true].map(Value::Toggle).to_vec());
         assert_eq!(p.item(1).unwrap().act, Act::Set(Setting::Ip6Privacy));
+    }
+
+    #[test]
+    fn network_tools_show_only_for_an_app_that_asks() {
+        let mut s = state();
+        s.apps = vec![AppRow {
+            file: "scanner.desktop".into(),
+            name: "Scanner".into(),
+            ..AppRow::default()
+        }];
+        let id = PageId::App("scanner.desktop".into());
+        let row = |s: &State| {
+            let p = build(&id, s);
+            (0..p.len())
+                .filter_map(|i| p.item(i))
+                .find(|it| it.label == "Network tools")
+                .map(|it| (it.value.clone(), it.act.clone()))
+        };
+        assert_eq!(row(&s), None);
+        s.apps[0].nettools = true;
+        assert_eq!(
+            row(&s),
+            Some((
+                Value::Toggle(false),
+                Act::Set(Setting::AppNetTools("scanner.desktop".into()))
+            ))
+        );
+        // Outside its sandbox too: the helper checks the grant either way.
+        s.apps[0].isolation.sandbox = false;
+        s.apps[0].isolation.grants.nettools = true;
+        assert_eq!(row(&s).map(|r| r.0), Some(Value::Toggle(true)));
     }
 
     #[test]

@@ -1766,6 +1766,7 @@ mod tests {
             battery: None,
             net: widgets::Net::None,
             bluetooth: false,
+            tools: false,
             notices: 0,
         };
         h.draw(&mut c, &t, &status, now);

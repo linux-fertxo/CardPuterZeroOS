@@ -1408,6 +1408,73 @@ runs in a helper program the app starts, a sidecar. The camera's
   `SeekBar` draws a video's time and progress, and `AskQueue` keeps one ask
   in flight so the newest view is never stuck behind a page of tiles.
 
+### Network tools
+
+An app the user grants Network tools runs Kali's network tools as jobs,
+with `CAP_NET_RAW` and `CAP_NET_ADMIN` and no root (`kali.md`). Ask for it
+in the `.desktop` file:
+
+```ini
+X-Gh0st-Permissions=nettools
+```
+
+`cx.net_tool(argv)` runs a tool on the list; `cx.net_tool_on(iface,
+monitor, argv)` makes a Wi-Fi interface ready first, in monitor mode if
+asked, and puts it back after. Lines and the exit code reach `job` as
+for `spawn`. When the helper wants the password, the SDK asks for it
+with the device's password dialog, and asks again after a wrong one. A
+refusal is one line saying why, then an exit code:
+
+| Code | Why |
+|---|---|
+| 210 | The password: wrong too often, or the dialog was cancelled |
+| 211 | No grant: Settings > Apps > Network tools is off |
+| 212 | The tool isn't on the list |
+| 213 | Kali isn't installed |
+| 214 | The interface is in use: a connection, the hotspot or another tool |
+| 215 | Anything else, said in the line |
+
+The tool starts in `cx.net_tool_folder()`, `~/.local/share/net-tools/<stem>`:
+captures land there. Closing the page hangs up, and the tool ends.
+
+```rust
+use gh0st_app::prelude::*;
+
+struct Scan {
+    hosts: Vec<String>,
+    note: String,
+}
+
+impl Page for Scan {
+    fn title(&self) -> &str {
+        "Scan"
+    }
+
+    fn key(&mut self, key: Key, cx: &mut Cx) {
+        if key == Key::Enter {
+            self.hosts.clear();
+            cx.net_tool(&["nmap", "-sn", "-oG", "-", "192.168.1.0/24"]);
+        }
+    }
+
+    fn job(&mut self, _: Job, event: JobEvent, _: &mut Cx) {
+        match event {
+            JobEvent::Line(l) if l.starts_with("Host:") => self.hosts.push(l),
+            JobEvent::Line(l) => self.note = l,
+            JobEvent::Done(Some(0)) => self.note = format!("{} up", self.hosts.len()),
+            _ => {}
+        }
+    }
+
+    fn draw(&self, ui: &mut Ui) {
+        ui.text(&self.note);
+    }
+}
+```
+
+`testing::FakeNetTools` stands in for the helper in tests: a password, a
+tool's fixed output and code, and the requests it heard.
+
 ### Running behind
 
 When the user allows it (Settings > Apps, or `X-Gh0st-Background=true` in the
@@ -1868,8 +1935,10 @@ What a test reads and does with the `Driver`:
 | `home()` | The scratch home the driver gives the app |
 
 `d.jobs(ms)` runs the real loop until every job the page spawned has ended,
-or `ms` of wall time has passed: lines and exit codes arrive as on the
-device. `d.pump(ms)` does the same for watched fds and adopted children.
+the rest wait on a dialog, or `ms` of wall time has passed: lines and exit
+codes arrive as on the device. `d.pump(ms)` does the same for watched fds
+and adopted children. `d.net_tools(&fake)` sends the page's Network tools
+to a `testing::FakeNetTools`.
 `Driver::with(page, opts)` runs a page as `run_with` would, and
 `d.palette("Nord")` shows it in another palette. `d.lint()` after each
 step catches text that a longer word or another size pushes out:

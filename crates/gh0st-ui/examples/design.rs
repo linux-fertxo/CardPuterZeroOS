@@ -38,6 +38,7 @@ fn top<'a>(icon: &'a str, title: &'a str) -> Status<'a> {
         }),
         net: Net::Wifi(3),
         bluetooth: false,
+        tools: false,
         notices: 0,
     }
 }
@@ -394,6 +395,10 @@ fn top_b(t: &Theme) -> Canvas {
         }),
         ..top("settings", "Settings")
     };
+    let tools = Status {
+        tools: true,
+        ..top("crosshair", "Scanner")
+    };
     top_rows(
         t,
         &[
@@ -401,6 +406,7 @@ fn top_b(t: &Theme) -> Canvas {
             ("Overflow: parent, Bluetooth, title", over),
             ("Battery at 4%, no network", low),
             ("Battery at 15%", warn),
+            ("A Network tool runs", tools),
         ],
     )
 }

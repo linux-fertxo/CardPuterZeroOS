@@ -290,5 +290,20 @@
         "stage2/05-cardputerzero/files/fixup.dat": "c70883de67d4e02919830c5084fcfe2de058ec80748cb57d5dd9bebd48fb4be5"
       }
     }
-  ]
+  ],
+  "kali": {
+    "mirror": "https://http.kali.org/kali",
+    "suite": "kali-rolling",
+    "include": [
+      "kali-archive-keyring",
+      "kali-linux-core",
+      "ca-certificates"
+    ],
+    "keyring": {
+      "url": "https://http.kali.org/kali/pool/main/k/kali-archive-keyring/kali-archive-keyring_2025.3_all.deb",
+      "sha256": "16e36bff31c149afc2c78ac9281fa5dd18e52dbfc7fd41674b29a4b1686d877e",
+      "fingerprint": "827C8569F2518CC677FECA1AED65462EC8D5E4C5"
+    },
+    "release_url": "https://github.com/therezor/CardPuterZeroOS/releases/download"
+  }
 }

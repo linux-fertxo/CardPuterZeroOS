@@ -40,6 +40,10 @@ pub struct Grants {
     /// it reads every key typed while it runs, into any app or the shell.
     /// Off until the user turns it on.
     pub keyboard: bool,
+    /// Network tools (docs/kali.md): the socket that runs a Kali tool with
+    /// two caps. Hidden from every app the user hasn't granted it, which
+    /// the helper checks again by cgroup.
+    pub nettools: bool,
 }
 
 impl Default for Grants {
@@ -50,6 +54,7 @@ impl Default for Grants {
             mic: true,
             input: false,
             keyboard: false,
+            nettools: false,
         }
     }
 }
@@ -255,6 +260,9 @@ pub struct Host {
     pub sockets: Vec<String>,
     /// The keyring's vault folder exists, so it can be hidden.
     pub vaults: bool,
+    /// The Network tools socket exists, so it can be hidden: bwrap can't
+    /// make a mount point in root's `/run`.
+    pub nettools: bool,
     /// Input methods' bridges, for an app granted `input`.
     pub bridges: Vec<Bridge>,
 }
@@ -305,6 +313,7 @@ impl Host {
             sound_nodes: sound_nodes(Path::new("/dev/snd")),
             sockets,
             vaults: Path::new(VAULTS).is_dir(),
+            nettools: Path::new(crate::nettools::SOCKET).exists(),
             bridges: bridges(home),
         }
     }
@@ -329,6 +338,7 @@ pub fn prepare(home: &Path, notify: &Path) {
         dir(home.join(".cache").join(app));
     }
     dir(notify.to_path_buf());
+    dir(home.join(crate::nettools::DATA));
     let new_file = |name: &str, mode: u32| {
         std::fs::OpenOptions::new()
             .write(true)
@@ -477,10 +487,14 @@ pub fn argv_with(
     }
     runtime(&mut a, host, grants);
     home(&mut a, host, stem, notify);
+    tool_data(&mut a, host, grants, stem);
     if !grants.network {
         a.raw("--unshare-net");
         // No system bus either: NetworkManager and BlueZ reach out too.
         a.one("--tmpfs", "/run/dbus");
+    }
+    if !grants.nettools && host.nettools {
+        a.pair("--ro-bind-try", "/dev/null", crate::nettools::SOCKET);
     }
     if !grants.camera {
         for n in &host.camera_nodes {
@@ -587,6 +601,21 @@ fn home(a: &mut Args, host: &Host, stem: &str, notify: &Path) {
     }
     if host.home_entries.iter().any(|e| e == ".bash_history") {
         a.pair("--ro-bind", "/dev/null", h.join(".bash_history"));
+    }
+}
+
+/// Network tools' folders: another app's tool could load what this one
+/// left there with the two caps, so each app sees only its own, and only
+/// with the grant. Made here, as the helper makes it on the host only
+/// after the sandbox has started.
+fn tool_data(a: &mut Args, host: &Host, grants: Grants, stem: &str) {
+    let data = host.home.join(crate::nettools::DATA);
+    a.one("--tmpfs", &data);
+    if grants.nettools {
+        let own = data.join(stem);
+        use std::os::unix::fs::DirBuilderExt;
+        let _ = std::fs::DirBuilder::new().mode(0o700).create(&own);
+        a.pair("--bind-try", &own, &own);
     }
 }
 
@@ -704,6 +733,7 @@ mod tests {
                 .map(String::from)
                 .to_vec(),
             vaults: true,
+            nettools: true,
             bridges: vec![Bridge {
                 lib: "/usr/lib/voice-input/shared_bridge.so".into(),
                 dir: "voice-input".into(),
@@ -997,6 +1027,37 @@ mod tests {
         ));
         assert!(has(&v, &["--tmpfs", "/sys/fs/cgroup"]));
         assert!(has(&v, &["--tmpfs", VAULTS]));
+    }
+
+    #[test]
+    fn the_network_tools_socket_is_hidden_without_the_grant() {
+        let hidden = ["--ro-bind-try", "/dev/null", crate::nettools::SOCKET];
+        assert!(has(&run(Grants::default()), &hidden));
+        let granted = run(Grants {
+            nettools: true,
+            ..Grants::default()
+        });
+        assert!(!has(&granted, &hidden));
+        // Without gh0st-kali there's no socket, and nothing to hide.
+        let mut host = host();
+        host.nettools = false;
+        let v = argv(&host, Grants::default(), "zsynth", Path::new("/n"), &[]).unwrap();
+        assert!(!v.iter().any(|s| s == crate::nettools::SOCKET));
+    }
+
+    #[test]
+    fn an_app_sees_only_its_own_tool_folder_and_only_with_the_grant() {
+        let data = format!("/home/u/{}", crate::nettools::DATA);
+        let own = format!("{data}/zsynth");
+        let v = run(Grants::default());
+        assert!(has(&v, &["--tmpfs", &data]));
+        assert!(!v.contains(&own));
+        let v = run(Grants {
+            nettools: true,
+            ..Grants::default()
+        });
+        assert!(has(&v, &["--tmpfs", &data]));
+        assert!(has(&v, &["--bind-try", &own, &own]));
     }
 
     #[test]

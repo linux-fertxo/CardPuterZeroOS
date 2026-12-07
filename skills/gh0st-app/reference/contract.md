@@ -24,7 +24,7 @@ Put it in `/usr/share/APPLaunch/applications/<name>.desktop`. Only the
 | `MimeType` | File types the app opens, `;` between them. `Exec` then takes `%f`, `%F`, `%u` or `%U` |
 | `NoDisplay` | `true` keeps it off the home screen; it can still open files |
 | `Hidden` | `true` drops the entry |
-| `X-Gh0st-Permissions` | What the app needs: `network`, `camera`, `mic`, `keyboard`, `;` between them. A request, not a grant |
+| `X-Gh0st-Permissions` | What the app needs: `network`, `camera`, `mic`, `keyboard`, `nettools`, `;` between them. A request, not a grant |
 | `X-Gh0st-Background` | `true`: may keep running behind other apps by default. Only for an app on the shell link (`link.md`) |
 | `X-Gh0st-Screen` | `any`: the app lays out on any screen size. On a TV it then gets a screen the size of its window |
 | `X-Gh0st-SDK` | The SDK major the app is built on, digits only: `1` for SDK v1. A Gh0st OS that knows the key but not that major says it needs a newer one and doesn't open the app; one from before the key ignores it. Leave it out for an app on this contract alone |

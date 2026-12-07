@@ -53,9 +53,14 @@ device.
    the OS kills the whole process group with SIGKILL. A child left running
    keeps your app "open", so stop your children too.
 8. **Never need root.** Gh0st gives no app root: `sudo` fails in the
-   sandbox. If you need a privilege (raw sockets, monitor mode, a reset),
-   ship a small system service that does only that job and talks over a
-   socket. `reference/packaging.md` has one to copy.
+   sandbox. For raw sockets, capture or monitor mode, run Kali's tools
+   through Network tools: ask with `nettools` (rule 11), and the SDK's
+   `net_tool` runs a listed tool with only `CAP_NET_RAW` and
+   `CAP_NET_ADMIN`, after the user's grant and password. A tool that
+   needs full root stays at the Terminal (`gh0st kali`). For another
+   privilege (a reset, a pin), ship a small system service that does only
+   that job and talks over a socket. `reference/packaging.md` has one to
+   copy.
 9. **Write only in your home folder.** Use `~/.local/share/<app>` for
    data and `~/.config/<app>` for settings. The working directory is
    `/usr/share/APPLaunch`, which you can't write: use absolute paths.
@@ -64,9 +69,11 @@ device.
     downloads, no masking other services, no edits to files you don't own.
     Put what you need in `Depends:`.
 11. **Ask only for what you use.** Add `X-Gh0st-Permissions=` to the
-    `.desktop` file with any of `network`, `camera`, `mic`, `keyboard`.
-    `keyboard` (every input device, mice and gamepads too) makes Gh0st ask
-    the user first. The rest are on unless the user turns them off.
+    `.desktop` file with any of `network`, `camera`, `mic`, `keyboard`,
+    `nettools`. `keyboard` (every input device, mice and gamepads too)
+    makes Gh0st ask the user first. `nettools` stays off until the user
+    turns on Network tools for the app in Settings > Apps. The rest are on
+    unless the user turns them off.
 12. **Sleep when idle.** Wait in `select`/`poll` on your keyboard and your
     other files. Redraw only when something changes. No busy loops, no
     timers that tick for nothing. The panel is on SPI and the device runs

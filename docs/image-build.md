@@ -58,6 +58,7 @@ os/image/variants/     release: extra roots, deny list, the lock,
 os/image/hooks/        the mmdebstrap customize hook
 os/image/checks/       tier 1 checks
 os/packages/           our packages, built by build-deb.sh
+os/kali/               the Kali rootfs build and its manifest (docs/kali.md)
 ```
 
 `packaging/` stays where it is: `scripts/deploy.sh` and the `gh0st` package
@@ -166,6 +167,7 @@ installed.
 | `gh0st`, `gh0st-term` | Our binaries, `.desktop` files, polkit files, the `gh0st.service` user unit, `gh0st-setup.service`, the boot splash's drop-in for `fb_load.service` |
 | `gh0st-camera` | Camera and its libcamera helper, `gh0st-camd`, built against the pinned libcamera |
 | `gh0st-media` | Media and its decoding helper, `gh0st-mediad` |
+| `gh0st-kali` | Not in the image. The manifest of the Kali rootfs `gh0st kali install` downloads, and Kali's tile (`docs/kali.md`) |
 | `gh0st-wifi` | The built-in Wi-Fi chip's boot retry (a udev rule binds it again when its firmware load fails), and firmware for USB adapters with monitor mode, from Raspberry Pi's `firmware-atheros`, `firmware-mediatek` and `firmware-realtek` |
 
 **Services.** System: NetworkManager and its on-demand dispatcher,

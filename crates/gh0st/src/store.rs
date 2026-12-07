@@ -483,17 +483,14 @@ fn rename(from: &Path, to: &Path) -> Result<(), Failure> {
     std::fs::rename(from, to).map_err(|e| (Outcome::Failed, format!("{}: {e}", to.display())))
 }
 
+/// curl's arguments for HTTPS only, redirects too. `gh0st kali` shares them.
+pub(crate) const HTTPS_ONLY: [&str; 4] = ["--proto", "=https", "--proto-redir", "=https"];
+
 /// curl, HTTPS only, redirects too, into `to`.
 fn curl(url: &str, to: &Path, max: &str, max_time: &str, retry: &str) -> Result<(), Failure> {
     let status = Command::new("curl")
-        .args([
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--compressed",
-        ])
+        .args(["-fsSL", "--compressed"])
+        .args(HTTPS_ONLY)
         .args([
             "--connect-timeout",
             "20",
@@ -666,7 +663,8 @@ fn download(rep: &mut Reporter, a: &App, url: &str) -> Result<PathBuf, Failure> 
 /// curl as a child, its file's size sampled for the percent.
 fn fetch_deb(rep: &mut Reporter, a: &App, url: &str, part: &Path) -> Result<(), Failure> {
     let mut child = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https"])
+        .arg("-fsSL")
+        .args(HTTPS_ONLY)
         .args(["--connect-timeout", "20", "--retry", "2", "-C", "-"])
         .args(["--speed-limit", "1000", "--speed-time", "60"])
         .args(["--max-filesize", &a.size.to_string(), "-o"])

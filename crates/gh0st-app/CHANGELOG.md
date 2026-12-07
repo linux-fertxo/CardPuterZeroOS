@@ -42,6 +42,12 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
   or a menu slides once to show its end, then rests on its ellipsis. Off
   with animations. For drawing of your own: `BakedFont::draw_slid` and
   `Metrics::marquee_px_s`.
+- 2026-12-05: Network tools (`docs/kali.md`). `Cx::net_tool` and
+  `Cx::net_tool_on` run a listed Kali tool as a job, with `CAP_NET_RAW`
+  and `CAP_NET_ADMIN` only. The SDK asks for the password.
+  `Cx::net_tool_folder` is where the tool writes. An app asks with
+  `X-Gh0st-Permissions=nettools`. `testing::FakeNetTools` stands in for
+  the helper in tests.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 
@@ -54,6 +60,10 @@ Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 - 2026-12-01: Python over it: the `gh0st_app` package, pure Python on
   ctypes (`docs/sdk-python.md`).
 - 2026-12-01: the SDK kit for arm64 glibc, `os/build.sh sdk`.
+- 2026-12-05: Network tools: `gh0st_cx_net_tool`, `gh0st_cx_net_tool_on`
+  and `gh0st_cx_net_tool_folder`; `net_tool`, `net_tool_on` and
+  `net_tool_folder` in C++; `Cx.net_tool` and `Cx.net_tool_folder` in
+  Python.
 
 What changed on the way to v1:
 

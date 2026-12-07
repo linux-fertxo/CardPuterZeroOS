@@ -442,6 +442,7 @@ impl Settings {
                         && !a.ours
                         && apps::exempt(&a, out(&a)) != Some(apps::Exempt::BuiltIn),
                     ours: a.ours,
+                    nettools: a.entry.permissions.contains(&"nettools"),
                     icon: config
                         .get_str(&apps::app_key(&a.file, "icon"))
                         .unwrap_or("")
@@ -764,6 +765,21 @@ impl Settings {
                 } else {
                     "Counts from the next time it opens"
                 });
+            }
+            // Root's list, behind the password, as Isolation.
+            Setting::AppNetTools(file) => {
+                let on = !self.app(file).is_some_and(|a| a.isolation.grants.nettools);
+                let stem = file.strip_suffix(".desktop").unwrap_or(file).to_string();
+                let done = if on {
+                    "It may now run network tools, with your password"
+                } else {
+                    "Network tools off"
+                };
+                self.helper(
+                    cx,
+                    &["nettools", &stem, if on { "on" } else { "off" }],
+                    done,
+                );
             }
             Setting::AppPinned(file) => {
                 let name = self.app(file).map(|a| a.name.clone()).unwrap_or_default();
@@ -2411,6 +2427,14 @@ impl Settings {
                                 {
                                     a.isolation.sandbox = on;
                                     a.exempt = (!on).then_some(apps::Exempt::User);
+                                }
+                            }
+                            Some("nettools") => {
+                                let on = call.args.get(2).map(String::as_str) == Some("on");
+                                let file = format!("{}.desktop", call.args[1]);
+                                if let Some(a) = self.state.apps.iter_mut().find(|a| a.file == file)
+                                {
+                                    a.isolation.grants.nettools = on;
                                 }
                             }
                             _ => {}

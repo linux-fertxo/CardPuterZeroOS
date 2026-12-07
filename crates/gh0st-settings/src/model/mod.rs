@@ -96,6 +96,8 @@ pub enum Setting {
     AppInput(String),
     /// It sees the device's keyboard, not one of its own.
     AppKeyboard(String),
+    /// It may run Kali's network tools with two caps (docs/kali.md).
+    AppNetTools(String),
     WifiRadio,
     Bluetooth,
     NetworkTime,

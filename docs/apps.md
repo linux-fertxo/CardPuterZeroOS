@@ -23,6 +23,9 @@ launcher ships.
 - `X-Gh0st-Permissions` names what the app needs from its sandbox. A
   request only: the shell asks the user about what is off by default
   before the first open (`isolation.md`, What an app asks for).
+  `nettools` asks for Network tools: Kali's network tools run with the
+  two network caps, once the user grants it in Settings > Apps
+  (`kali.md`, Network tools).
 - `X-Gh0st-SDK=1` says the app was built on SDK v1, digits only. The
   shell speaks to it as that SDK expects, and an app on a major newer
   than the shell knows doesn't open: the shell says it needs a newer
