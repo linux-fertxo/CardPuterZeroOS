@@ -74,6 +74,9 @@ struct TimerEntry {
     every: Option<u64>,
 }
 
+/// The owner of a dialog the runtime opens itself.
+const TOOL_OWNER: usize = usize::MAX;
+
 struct JobProc {
     id: u64,
     owner: usize,
@@ -234,6 +237,13 @@ pub(crate) struct Runtime {
     pub canvas: Canvas,
     timers: Vec<TimerEntry>,
     jobs: Vec<JobProc>,
+    /// Network tools running, from [`Cx::net_tool`].
+    tools: Vec<crate::nettool::Tool>,
+    /// The tools waiting on the password dialog, which the runtime opens
+    /// itself as [`TOOL_OWNER`].
+    tool_ask: Vec<u64>,
+    /// The helper turned the last password down: the dialog says so.
+    tool_wrong: bool,
     /// Jobs that couldn't start: id and owner, told on the next tick.
     pending: Vec<(u64, usize)>,
     watches: Vec<WatchEntry>,
@@ -343,6 +353,9 @@ impl Runtime {
             timers: Vec::new(),
             jobs: Vec::new(),
             pending: Vec::new(),
+            tools: Vec::new(),
+            tool_ask: Vec::new(),
+            tool_wrong: false,
             watches: Vec::new(),
             adopted: Vec::new(),
             last_frame: 0,
@@ -554,6 +567,7 @@ impl Runtime {
                     | Request::HoldReads(..)
                     | Request::Write { .. }
                     | Request::Adopt(_)
+                    | Request::NetTool { .. }
                     | Request::Ask(..)
                     | Request::Pick { .. }
                     | Request::ShowKeys
@@ -618,6 +632,11 @@ impl Runtime {
                     if let Some(i) = input.as_mut() {
                         i.fill(0);
                     }
+                }
+                Request::NetTool { id, req } => {
+                    let path = self.s.net_tools.clone();
+                    self.tools
+                        .push(crate::nettool::Tool::start(id, owner, &path, req));
                 }
                 Request::Watch { id, fd, priority } => self.watches.push(WatchEntry {
                     id,
@@ -856,6 +875,23 @@ impl Runtime {
             unsafe { libc::kill(j.job.pid, libc::SIGTERM) };
         }
         self.jobs.retain(|j| j.owner < i);
+        // Hanging up stops the tool: the helper kills it and puts the
+        // interface back.
+        self.tools.retain(|t| t.owner < i);
+        let tools = &self.tools;
+        self.tool_ask.retain(|id| tools.iter().any(|t| t.id == *id));
+        if self.tool_ask.is_empty()
+            && matches!(
+                self.overlay,
+                Overlay::Dialog {
+                    owner: TOOL_OWNER,
+                    ..
+                }
+            )
+        {
+            self.overlay = Overlay::None;
+            self.s.asking = false;
+        }
         self.watches.retain(|w| w.owner < i);
         self.adopted.retain(|a| a.1 < i);
         // An answer must not reach the page pushed in its place.
@@ -1734,7 +1770,80 @@ impl Runtime {
             }
         };
         self.dirty = true;
-        self.call(owner, now, |p, cx| p.answer(id, answer, cx));
+        if owner == TOOL_OWNER {
+            self.tool_answer(answer);
+        } else {
+            self.call(owner, now, |p, cx| p.answer(id, answer, cx));
+        }
+        self.ask_for_tools();
+    }
+
+    /// News from a Network tool: lines and its end go to its page, and a
+    /// wish for the password joins the dialog.
+    fn tool_news(&mut self, id: u64, got: Vec<crate::nettool::Got>, now: u64) {
+        use crate::nettool::Got;
+        let Some(owner) = self.tools.iter().find(|t| t.id == id).map(|t| t.owner) else {
+            return;
+        };
+        for g in got {
+            match g {
+                Got::Line(l) => {
+                    self.call(owner, now, |p, cx| p.job(Job(id), JobEvent::Line(l), cx))
+                }
+                Got::Ask { wrong } => {
+                    if !self.tool_ask.contains(&id) {
+                        self.tool_ask.push(id);
+                    }
+                    if wrong {
+                        self.tool_wrong = true;
+                    }
+                }
+                Got::End(code) => {
+                    self.tools.retain(|t| t.id != id);
+                    self.tool_ask.retain(|t| *t != id);
+                    self.call(owner, now, |p, cx| p.job(Job(id), JobEvent::Done(code), cx));
+                }
+            }
+        }
+        self.ask_for_tools();
+    }
+
+    /// Opens the password dialog for the tools that wait, once no other
+    /// dialog is up.
+    fn ask_for_tools(&mut self) {
+        if self.tool_ask.is_empty() || matches!(self.overlay, Overlay::Dialog { .. }) {
+            return;
+        }
+        let wrong = std::mem::take(&mut self.tool_wrong);
+        self.busy = None;
+        self.s.asking = true;
+        self.overlay = Overlay::Dialog {
+            id: 0,
+            owner: TOOL_OWNER,
+            d: Box::new(crate::helper::password_dialog(wrong)),
+        };
+        self.dirty = true;
+    }
+
+    /// The password dialog closed: every waiting tool asks again with the
+    /// password, or ends cancelled.
+    fn tool_answer(&mut self, answer: Answer) {
+        let path = self.s.net_tools.clone();
+        let ids = std::mem::take(&mut self.tool_ask);
+        match answer {
+            Answer::Yes(password) if !password.is_empty() => {
+                let mut password = password.into_bytes();
+                for t in self.tools.iter_mut().filter(|t| ids.contains(&t.id)) {
+                    t.send(&path, &password);
+                }
+                password.fill(0);
+            }
+            _ => {
+                for t in self.tools.iter_mut().filter(|t| ids.contains(&t.id)) {
+                    t.cancel();
+                }
+            }
+        }
     }
 
     /// The held key came up before the hold was done: nothing happens. A
@@ -1997,9 +2106,14 @@ impl Runtime {
         }
     }
 
+    /// A Network tool has news to hand out without a read.
+    pub fn has_news(&self) -> bool {
+        self.tools.iter().any(|t| t.has_queued())
+    }
+
     /// A job is still running, or has yet to report that it couldn't start.
     pub fn has_jobs(&self) -> bool {
-        !self.jobs.is_empty() || !self.pending.is_empty()
+        !self.jobs.is_empty() || !self.pending.is_empty() || !self.tools.is_empty()
     }
 
     /// The fds of running jobs' output, for poll, with their job ids.
@@ -2008,6 +2122,7 @@ impl Runtime {
             .iter()
             .filter(|j| j.job.fd() >= 0)
             .map(|j| (j.id, j.job.fd()))
+            .chain(self.tools.iter().filter_map(|t| Some((t.id, t.fd()?))))
             .collect()
     }
 
@@ -2115,6 +2230,11 @@ impl Runtime {
 
     /// Reads what job `id` printed and hands out whole lines.
     pub fn read_job(&mut self, id: u64, now: u64) {
+        if let Some(t) = self.tools.iter_mut().find(|t| t.id == id) {
+            let got = t.read();
+            self.tool_news(id, got, now);
+            return;
+        }
         let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) else {
             return;
         };
@@ -2178,8 +2298,9 @@ impl Runtime {
         if self.quit {
             return None;
         }
+        let queued = self.tools.iter().any(|t| t.has_queued());
         if self.paused {
-            let pending = (!self.pending.is_empty()).then_some(0);
+            let pending = (!self.pending.is_empty() || queued).then_some(0);
             return rt::earliest(self.timers.iter().map(|t| Some(t.at)).chain([pending]));
         }
         // Held: what only the screen needs waits until it is taken back.
@@ -2197,7 +2318,7 @@ impl Runtime {
             self.hold.as_ref().map(|h| h.next.min(h.start + HOLD_MS)),
             clock,
             battery,
-            (!self.pending.is_empty()).then_some(0),
+            (!self.pending.is_empty() || queued).then_some(0),
             (self.dirty && draws).then(|| self.frame_at()),
             self.marquee.next_at().filter(|_| draws),
         ]))
@@ -2212,6 +2333,18 @@ impl Runtime {
         self.repeat(now);
         if !self.pending.is_empty() {
             self.reap(now);
+        }
+        let queued: Vec<u64> = self
+            .tools
+            .iter()
+            .filter(|t| t.has_queued())
+            .map(|t| t.id)
+            .collect();
+        for id in queued {
+            if let Some(t) = self.tools.iter_mut().find(|t| t.id == id) {
+                let got = t.take_queued();
+                self.tool_news(id, got, now);
+            }
         }
         while let Some(i) = self.timers.iter().position(|t| t.at <= now) {
             let (id, owner) = (self.timers[i].id, self.timers[i].owner);
@@ -2406,6 +2539,7 @@ impl Runtime {
                     battery: self.bar.battery,
                     net: self.bar.net,
                     bluetooth: self.bar.bluetooth,
+                    tools: false,
                     notices: 0,
                 };
                 widgets::status_bar(&mut self.canvas, &t, &s);

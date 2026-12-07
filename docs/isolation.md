@@ -45,8 +45,8 @@ An app names what it needs in its `.desktop` file:
 X-Gh0st-Permissions=keyboard;network
 ```
 
-The names are `network`, `camera`, `mic` and `keyboard`; others are
-ignored. A declaration is a request, never a grant:
+The names are `network`, `camera`, `mic`, `keyboard` and `nettools`;
+others are ignored. A declaration is a request, never a grant:
 
 - What is on by default (network, camera, mic) stays as the user set it.
   Declaring it changes nothing, and leaving it out takes nothing away.
@@ -58,6 +58,9 @@ ignored. A declaration is a request, never a grant:
   anyway. Ours are never asked.
 - The answer lives in `~/.config/gh0st/settings.json` with the other
   grants, which a sandbox only reads: an app can't answer for the user.
+- `nettools` is never asked for on open. Settings > Apps shows a Network
+  tools switch for an app that declares it, and turning it on takes the
+  password (Root, below).
 
 ## Input methods
 
@@ -95,6 +98,9 @@ reads those drop-ins at each launch (`sandbox::bridges`).
   only the Wayland socket from the runtime folder: not sway's IPC socket,
   which runs any command (`desktop.md`). A device app on the TV gets a
   virtual panel and keyboard bound over the device's own.
+- Kali (`kali.md`): its tile runs `gh0st kali` in the Terminal, which asks
+  sudo for the password. What runs in Kali is the user's root, in its own
+  mount and PID namespaces, on the host's network.
 
 Nothing an app says takes it out: not sudo in its `Exec`, not a key in
 its desktop file. Settings > Apps shows "Built in" for ours.
@@ -114,6 +120,38 @@ No app gets root. In a sandbox setuid raises nothing, so an app's sudo,
 pkexec or doas fails. With Isolation off the app has no terminal and no
 askpass, so its sudo fails too. Root is the user's alone: at the Terminal
 or over SSH, with the password.
+
+An app the user grants Network tools may run a tool on the Network tools
+list, in the Kali rootfs, with `CAP_NET_RAW` and `CAP_NET_ADMIN` and
+nothing else, after the password. Anything that needs more is root, and
+root stays at the Terminal.
+
+How (`kali.md`, Network tools):
+
+- The grant list is `/etc/gh0st/nettools`, root's like the unsandboxed
+  list. Only `gh0st-helper nettools STEM on|off`, behind the password,
+  changes it.
+- An app asks over `/run/gh0st-nettools.sock`. systemd holds it and starts
+  `gh0st-helper net-tool` as root for each connection. A sandbox without
+  the grant has `/dev/null` bound over the socket.
+- The helper takes UID 1000 only, names the app by the cgroup of the
+  pidfd the socket gives (`SO_PEERPIDFD`), checks the grant, the list and
+  the password (the same 5 minutes of grace and the same waits as every
+  verb), then runs the tool.
+- The tool runs as UID 1000 with the two caps ambient, the bounding set
+  cut to them, `SECBIT_NOROOT` and `SECBIT_NO_SETUID_FIXUP` locked, and
+  `no_new_privs`. It sees the rootfs read-only and `nosuid`, so file
+  caps on Kali's binaries do nothing. It has a `/dev` of its own with
+  `null`, `zero`, `random`, `urandom`, `net/tun` and `rfkill`
+  (read-only), a read-only `/sys` and `/proc/sys`, tmpfs on `/tmp` and
+  `/run`, the host's resolver, and one writable folder: its app's
+  `~/.local/share/net-tools/<stem>`, at `/data`. It gets new mount, PID,
+  IPC and UTS namespaces, and keeps the host's network.
+- A sandbox shows an app only its own `net-tools` folder, and only with
+  the grant. Another app could otherwise leave a plugin there for a tool
+  to load with the two caps.
+- The top bar shows a crosshair while a tool runs, so one never runs
+  unseen.
 
 ## The home folder
 
@@ -235,13 +273,22 @@ needs the `gh0st-base` of its own build.
 - A bridge's folder is bound as it is at the app's start. If its service
   makes the folder again while the app runs, the app sees the old one
   until it starts again.
+- A program of the user outside a sandbox can move into a granted app's
+  cgroup and pass as it to the Network tools helper. The password still
+  gates it, and outside a sandbox is the user anyway.
+- `CAP_NET_ADMIN` reconfigures the whole network: addresses, routes, the
+  firewall, any interface. A granted tool can cut Wi-Fi or reroute
+  traffic until the next reconnect. The helper puts back only what it
+  changed itself.
 - An app that asks for root fails, in a sandbox or out. If it quits
   within 5 s, the shell points at Settings > Apps, where Isolation off
   gives it the user's whole home but still not root.
 
 ## Tests
 
-- `sandbox.rs` unit tests: the bwrap command for each switch and lock.
+- `sandbox.rs` unit tests: the bwrap command for each switch and lock,
+  the Network tools socket hidden without the grant, and each app's
+  `net-tools` folder shown to it alone.
 - `gh0st_core::unsandboxed`: a list anyone but root can write counts for
   nothing. `apps.rs`: sudo in `Exec` and the old `settings.json` key take
   no app out.

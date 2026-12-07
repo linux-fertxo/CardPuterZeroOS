@@ -93,11 +93,13 @@ fn sample_state() -> State {
         } else {
             String::new()
         },
-        // Music keeps its sandbox, without the microphone.
+        // Music keeps its sandbox, without the microphone. RaspyJack may
+        // run network tools.
         isolation: gh0st_core::apps::Isolation {
             sandbox: true,
             grants: gh0st_core::sandbox::Grants {
                 mic: false,
+                nettools: file == "raspyjack.desktop",
                 ..Default::default()
             },
         },
@@ -109,6 +111,7 @@ fn sample_state() -> State {
             file,
             "files.desktop" | "camera.desktop" | "terminal.desktop"
         ),
+        nettools: file == "raspyjack.desktop",
     };
     State {
         brightness: Some(80),
@@ -361,6 +364,7 @@ fn scene(t: &Theme, st: &State, id: PageId, selected: usize, dialog: Option<Dial
             Net::Wifi(3)
         },
         bluetooth: st.bt_on,
+        tools: false,
         notices: 0,
     };
     widgets::status_bar(&mut c, t, &status);
@@ -494,6 +498,11 @@ fn scenes(palette: theme::Palette, all: bool) -> Vec<(&'static str, Canvas)> {
                 ("app-input", s(PageId::App("music.desktop".into()), 8)),
                 // A root app: why it runs outside, and the grant's switch.
                 ("app-root", s(PageId::App("raspyjack.desktop".into()), 7)),
+                // Network tools: its switch, for an app that asks.
+                (
+                    "app-nettools",
+                    s(PageId::App("raspyjack.desktop".into()), 10),
+                ),
                 ("wifi", s(PageId::Wifi, 2)),
                 (
                     "wifi-password",

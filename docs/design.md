@@ -210,10 +210,12 @@ the front one underlined, as the shell shows open apps.
 3. The network: Wi-Fi bars, a cable, or a struck-out Wi-Fi when there is
    neither. While the hotspot runs, its radio tower, ahead of a cable, so
    it is never on unseen.
-4. Bluetooth, while it is on.
-5. A bell and a count while notifications wait. On the shell's screens only:
-   the shell draws no bars over apps.
-6. One word of the app's own, in a tone, after a dot: "REC" while recording.
+4. A crosshair in `warning` while a Network tool runs (`kali.md`). It
+   shows wherever the top bar does, the lock screen too.
+5. Bluetooth, while it is on.
+6. A bell and a count while notifications wait, on the shell's own
+   screens only.
+7. One word of the app's own, in a tone, after a dot: "REC" while recording.
 
 When the title does not fit, the parent goes first, then Bluetooth, then the
 title shortens. The clock and the battery always stay.

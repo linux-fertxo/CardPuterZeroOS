@@ -256,7 +256,8 @@ Two lists, read by different programs:
 - **M5's seven words** (`store.permissions`) are the listing's. Gh0st's
   Store shows them on the app's page, and acts on none of them.
 - **`X-Gh0st-Permissions`** in the `.desktop` file is what Gh0st's sandbox
-  acts on: `network`, `camera`, `mic`, `keyboard`, `;` between them.
+  acts on: `network`, `camera`, `mic`, `keyboard`, `nettools`, `;`
+  between them.
 
 | M5's word | On Gh0st OS |
 |---|---|
@@ -267,6 +268,7 @@ Two lists, read by different programs:
 | `background_service` | A system service runs outside the sandbox (above, A service that runs all the time). For the app itself to run behind others: `X-Gh0st-Background=true` |
 | `external_display` | `X-Gh0st-Screen=any` lays the app out on a TV's window |
 | (none) | `keyboard`: every input device, mice and gamepads too. Gh0st asks the user first |
+| (none) | `nettools`: Kali's network tools with the two network caps, through the SDK's `net_tool`. Off until the user grants it, with the password |
 
 Say the same thing in both: tick `network` for M5 and write `network` for
 Gh0st.

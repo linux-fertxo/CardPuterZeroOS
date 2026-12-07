@@ -217,6 +217,7 @@ fn bar_slot(n: usize, dock: usize) -> (i32, i32) {
         battery: None,
         net: Net::None,
         bluetooth: false,
+        tools: false,
         notices: 0,
     };
     let (r, _) = widgets::status_spots(&t, &s)
@@ -488,6 +489,7 @@ fn the_bell_opens_the_notifications() {
         battery: None,
         net: Net::None,
         bluetooth: false,
+        tools: false,
         notices: 1,
     };
     let (r, _) = widgets::status_spots(&t, &status)

@@ -33,6 +33,7 @@ pub mod line;
 pub mod link;
 pub mod media_keys;
 pub mod mime;
+pub mod nettools;
 pub mod notify;
 pub mod password;
 pub mod player;

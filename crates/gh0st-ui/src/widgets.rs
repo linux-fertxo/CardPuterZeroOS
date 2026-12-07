@@ -82,6 +82,9 @@ pub struct Status<'a> {
     pub net: Net,
     /// The controller is up.
     pub bluetooth: bool,
+    /// A Network tool runs with the network caps: a radar, so it is
+    /// never on unseen.
+    pub tools: bool,
     /// Notifications waiting: a bell and the count. 0 draws nothing.
     pub notices: u8,
 }
@@ -248,6 +251,18 @@ fn draw_status(
             icon::draw(c, "radio-tower", IconSize::Tiny, x, inner.y + 2, t.c.fg);
             x -= 8;
         }
+    }
+    if s.tools {
+        x -= 12;
+        icon::draw(
+            c,
+            "crosshair",
+            IconSize::Tiny,
+            x,
+            inner.y + 2,
+            t.c.tone(Tone::Warning),
+        );
+        x -= 8;
     }
     if s.notices > 0 {
         let n = Count::new(s.notices);
@@ -2905,6 +2920,7 @@ mod tests {
             battery: Some(Battery { percent, charging }),
             net: Net::Wifi(3),
             bluetooth: true,
+            tools: false,
             notices: 0,
         };
         status_bar(&mut c, t, &s);
@@ -2931,6 +2947,7 @@ mod tests {
             battery: None,
             net: Net::None,
             bluetooth: false,
+            tools: false,
             notices: 3,
         };
         let spots = status_spots(&t, &s);

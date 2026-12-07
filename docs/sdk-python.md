@@ -210,6 +210,20 @@ library reaps every child, so `subprocess` would never see its own end:
 use `cx.spawn`. No threads and no `time.sleep`: the loop sleeps until a
 key, a job, a timer or a watched fd (`cx.watch`).
 
+### Network tools
+
+An app with `X-Gh0st-Permissions=nettools`, once the user grants it,
+runs Kali's network tools as jobs with the two network caps
+(`sdk.md`, Network tools):
+
+```python
+cx.net_tool(["nmap", "-sn", "192.168.1.0/24"], fn=self.got)
+cx.net_tool(["airodump-ng", "-w", "cap", "wlan1"], iface="wlan1", monitor=True)
+```
+
+The library asks for the password. A refusal is a line, then exit 210 to
+215. `cx.net_tool_folder` is where the tool starts and writes.
+
 ## Settings and files
 
 `cx.get_str`, `get_int`, `get_bool` and their `set_` calls read and

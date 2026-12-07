@@ -35,6 +35,7 @@ use gh0st_core::keys::{self, Key, Keyboard, State, code};
 use gh0st_core::line::Outcome;
 use gh0st_core::link::{self, Link};
 use gh0st_core::media_keys::{Event as MediaEvent, MediaKeys};
+use gh0st_core::nettools;
 use gh0st_core::notify::{self, Dismissed, Notice};
 use gh0st_core::password::{self, Account, Tries};
 use gh0st_core::player::{self as playing, Playing, Verb};
@@ -226,6 +227,8 @@ enum Wake {
     Status,
     /// A notice was posted or removed.
     Notices,
+    /// A Network tool started or ended.
+    Tools,
 }
 
 /// A helper whose answer the shell is waiting for.
@@ -452,6 +455,9 @@ struct Shell {
     low: LowBattery,
     net: Net,
     bluetooth: bool,
+    /// Network tools running now (`/run/gh0st-nettools`): the bar's mark,
+    /// and the tool beside its app's name in the switcher.
+    tools: Vec<nettools::Running>,
     clock: String,
     clock_at: u64,
     /// The next battery read while the screen is on.
@@ -742,6 +748,7 @@ impl Shell {
             low: LowBattery::default(),
             net: Net::None,
             bluetooth: false,
+            tools: nettools::running(Path::new(nettools::JOBS)),
             clock: "--:--".into(),
             clock_at: 0,
             battery_at: 0,
@@ -2095,6 +2102,20 @@ impl Shell {
         if most > 0 { most } else { n }
     }
 
+    /// Watches the Network tools' folder once it exists.
+    fn watch_tools(&mut self) {
+        #[cfg(target_os = "linux")]
+        if !self.sim
+            && !self.watches.iter().any(|(w, _)| *w == Wake::Tools)
+            && Path::new(nettools::JOBS).is_dir()
+            && let Ok(w) = Watch::dirs(&[Path::new(nettools::JOBS)])
+        {
+            self.watches.push((Wake::Tools, w));
+            self.tools = nettools::running(Path::new(nettools::JOBS));
+            self.dirty = true;
+        }
+    }
+
     fn refresh_status(&mut self) {
         let (clock, at) = rt::clock_text(self.config.clock_24h());
         self.clock = clock;
@@ -2302,19 +2323,27 @@ impl Shell {
                 }
             }
             let (mut apps_changed, mut status_changed, mut notices_changed) = (false, false, false);
+            let mut tools_changed = false;
             for (i, (wake, w)) in self.watches.iter().enumerate() {
                 if rt::readable(&fds[2 + i]) && w.drain() {
                     match wake {
                         Wake::Apps => apps_changed = true,
                         Wake::Status => status_changed = true,
                         Wake::Notices => notices_changed = true,
+                        Wake::Tools => tools_changed = true,
                     }
                 }
             }
             if notices_changed {
                 self.reload_notices(true);
             }
+            if tools_changed {
+                self.tools = nettools::running(Path::new(nettools::JOBS));
+                self.dirty = true;
+            }
             if apps_changed {
+                // gh0st-kali brings the tools' folder with its tile.
+                self.watch_tools();
                 // Apps change in bursts while the Store installs; settle first.
                 self.rescan_at = Some(now + RESCAN_DEBOUNCE_MS);
             }
@@ -2922,6 +2951,7 @@ impl Shell {
             battery: self.battery,
             net: self.net,
             bluetooth: self.bluetooth,
+            tools: !self.tools.is_empty(),
             notices: self.notices.len().min(u8::MAX as usize) as u8,
         }
     }
@@ -4142,6 +4172,7 @@ impl Shell {
         let t = self.t;
         let mut bar = status_of("", self.battery, self.net, &[], None);
         bar.bluetooth = self.bluetooth;
+        bar.tools = !self.tools.is_empty();
         let date = rt::date_text();
         let wait = self.tries.wait(password::boottime());
         let pw_on = self.lock_password;
@@ -5313,6 +5344,7 @@ impl Shell {
                 status.icon = widgets::BACK_ICON;
                 status.title = NOTICES_TITLE;
                 status.bluetooth = self.bluetooth;
+                status.tools = !self.tools.is_empty();
                 status.notices = self.notices.len().min(u8::MAX as usize) as u8;
                 return find(widgets::status_spots(&self.t, &status))
                     .filter(|s| *s == BarSpot::Slot(0));
@@ -5327,6 +5359,7 @@ impl Shell {
             .collect();
         let mut status = status_of(&self.clock, self.battery, self.net, &dock, Some(front));
         status.bluetooth = self.bluetooth;
+        status.tools = !self.tools.is_empty();
         status.notices = self.notices.len().min(u8::MAX as usize) as u8;
         let folder = self
             .home
@@ -6368,7 +6401,14 @@ impl Shell {
 
     /// The dock and the switcher: open apps, in the order they opened.
     fn cards(&self) -> Vec<Card> {
-        self.tasks.cards()
+        let mut cards = self.tasks.cards();
+        for c in &mut cards {
+            let stem = c.id.strip_suffix(".desktop").unwrap_or(&c.id);
+            if let Some(r) = self.tools.iter().find(|r| r.app == stem) {
+                c.name = format!("{} \u{b7} {}", c.name, r.tool);
+            }
+        }
+        cards
     }
 
     /// The card of app `id`, so the switcher opens on the app it was opened
@@ -6559,6 +6599,7 @@ impl Shell {
         self.canvas.set_backdrop(ground);
         let mut status = status_of(&clock, self.battery, self.net, &dock, front);
         status.bluetooth = self.bluetooth;
+        status.tools = !self.tools.is_empty();
         status.notices = self.notices.len().min(u8::MAX as usize) as u8;
         match self.screen {
             Screen::Locked => self.draw_lock(&clock),
@@ -6875,10 +6916,17 @@ fn watches(d: &Dirs) -> Vec<(Wake, Watch)> {
         }
         (Wake::Notices, w)
     });
-    [apps, power, links, notices]
+    let mut v: Vec<(Wake, Watch)> = [apps, power, links, notices]
         .into_iter()
         .filter_map(Result::ok)
-        .collect()
+        .collect();
+    // A watch on a missing folder would never wake: gh0st-kali makes it.
+    if Path::new(nettools::JOBS).is_dir()
+        && let Ok(w) = Watch::dirs(&[Path::new(nettools::JOBS)])
+    {
+        v.push((Wake::Tools, w));
+    }
+    v
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -7086,6 +7134,7 @@ struct BarKey {
     battery: Option<Reading>,
     net: Net,
     bluetooth: bool,
+    tools: bool,
     notices: u8,
 }
 
@@ -7123,6 +7172,7 @@ fn bar_status(k: &BarKey) -> Status<'_> {
     status.front_tab = b.front_tab as usize;
     status.item = (!b.status.is_empty()).then_some((b.status.as_str(), tone));
     status.bluetooth = k.bluetooth;
+    status.tools = k.tools;
     status.notices = k.notices;
     status
 }
@@ -7155,6 +7205,7 @@ fn status_of<'a>(
             Net::Hotspot => widgets::Net::Hotspot,
         },
         bluetooth: false,
+        tools: false,
         notices: 0,
     }
 }
