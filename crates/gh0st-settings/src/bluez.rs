@@ -140,6 +140,9 @@ pub struct Bluez {
     adapter: Option<String>,
     powered: bool,
     discovering: bool,
+    /// The adapter takes bonds: Settings made it so, and BlueZ has not
+    /// said otherwise since.
+    can_pair: bool,
     /// Discovery Settings asked for and has not stopped.
     scanning: bool,
     devices: Vec<Dev>,
@@ -174,6 +177,7 @@ impl Bluez {
             adapter: None,
             powered: false,
             discovering: false,
+            can_pair: false,
             scanning: false,
             devices: Vec::new(),
             seen: 0,
@@ -371,14 +375,17 @@ impl Bluez {
                 let paired = err.as_ref().is_none_or(|e| e.contains("AlreadyExists"));
                 // A pad's Pair can fail where its Connect still bonds: the
                 // HID link asks for security and BlueZ pairs it then. A no
-                // from the device or the user is not that.
+                // from the device or the user is not that. Outside Pair,
+                // BlueZ asks only the default agent, which Settings is not:
+                // only a Just Works bond, which the kernel takes itself,
+                // comes of it.
                 let input = self
                     .device(&path)
                     .is_some_and(|d| d.icon.starts_with("input-"));
                 let refused = |e: &String| e.contains("Rejected") || e.contains("Canceled");
                 let via = match err {
                     _ if paired => Via::Paired,
-                    Some(e) if input && !refused(&e) => Via::Retry(e),
+                    Some(e) if input && !refused(&e) && self.can_pair => Via::Retry(e),
                     err => {
                         self.pairable(false);
                         return self.done(Op::Pair, &path, err, out);
@@ -407,8 +414,14 @@ impl Bluez {
                         self.done(Op::Pair, &path, Some(refusal), out);
                     }
                     // An LE link answers Connect once it is up; HID asks
-                    // for the bond after. The pairing goes on till then.
-                    None => self.bonding = Some((path, refusal)),
+                    // for the bond after. The pairing goes on till then,
+                    // unless the adapter stopped taking bonds meanwhile.
+                    None => {
+                        self.bonding = Some((path, refusal));
+                        if !self.can_pair {
+                            self.bond_lost(None, out);
+                        }
+                    }
                 }
             }
             Call::Disconnect(path) => self.done(Op::Disconnect, &path, err, out),
@@ -485,6 +498,7 @@ impl Bluez {
                 self.powered = flag(a, "Powered").unwrap_or(false);
                 self.discovering = flag(a, "Discovering").unwrap_or(false);
                 stuck = flag(a, "Pairable") == Some(true);
+                self.can_pair = stuck;
             }
             if let Some(d) = ifaces.get(DEVICE) {
                 let mut dev = Dev {
@@ -519,8 +533,11 @@ impl Bluez {
                         self.discovering = on;
                     }
                     // BlueZ's PairableTimeout, or Keyboard's window ending.
-                    if flag(changed, "Pairable") == Some(false) {
-                        self.bond_lost(None, out);
+                    if let Some(on) = flag(changed, "Pairable") {
+                        self.can_pair = on;
+                        if !on {
+                            self.bond_lost(None, out);
+                        }
                     }
                     out.push(Event::Changed);
                 } else if iface == DEVICE {
@@ -773,6 +790,8 @@ impl Bluez {
             self.set(&a, ADAPTER, "PairableTimeout", secs, Call::Quiet);
         }
         self.set(&a, ADAPTER, "Pairable", Value::Bool(on), Call::Quiet);
+        // BlueZ takes the Set before any call sent after it.
+        self.can_pair = on;
     }
 
     /// Trusted: BlueZ lets it back in without asking the agent.
@@ -807,9 +826,10 @@ impl Bluez {
             self.devices
                 .retain(|d| !d.gone || Some(&d.path) == wait.as_ref());
             // What BlueZ saw lately counts: it may not report it again until
-            // its signal moves.
+            // its signal moves. The device a pairing waits for keeps its
+            // row, and the row says "Pairing…".
             for d in &mut self.devices {
-                d.found = d.rssi.is_some();
+                d.found = d.rssi.is_some() || Some(&d.path) == wait.as_ref();
                 if d.found {
                     self.seen += 1;
                     d.seen = self.seen;
@@ -1109,6 +1129,33 @@ mod tests {
         b.bonding = Some((path.into(), "AuthenticationFailed".into()));
         let out = power_off(&mut b, &mut peer);
         assert_eq!(dones(&out), 1);
+        assert!(b.busy().is_none() && b.bonding.is_none());
+    }
+
+    #[test]
+    fn a_retry_that_connects_after_the_pairable_window_ends_at_once() {
+        let (a, _p) = gh0st_dbus::conn::pair().unwrap();
+        let mut b = Bluez::new(Conn::raw(a).unwrap());
+        b.adapter = Some("/org/bluez/hci0".into());
+        let path = "/org/bluez/hci0/dev_X";
+        b.devices.push(dev("", false, true, true));
+        b.devices[0].path = path.into();
+        b.busy = Some((path.into(), Op::Pair, "X".into()));
+        // Pairable went off while the Connect was in flight: no bond can
+        // keep now, and no Pairable=false is left to end the wait.
+        b.can_pair = false;
+        let call = Message::call(BLUEZ, path, DEVICE, "Connect");
+        let tag = Call::Connect(path.into(), Via::Retry("AuthenticationFailed".into()));
+        let mut out = Vec::new();
+        b.replied(tag, &Message::reply(&call), &mut out);
+        assert!(out.iter().any(|e| matches!(
+            e,
+            Event::Done {
+                op: Op::Pair,
+                err: Some(_),
+                ..
+            }
+        )));
         assert!(b.busy().is_none() && b.bonding.is_none());
     }
 

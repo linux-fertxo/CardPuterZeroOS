@@ -2043,12 +2043,7 @@ impl Settings {
                     cx.toast(&format!("Type {code:06} on {name}, then Enter"));
                 }
                 BtEvent::AskEnded => cx.toast("Pairing stopped"),
-                BtEvent::ScanFailed(why) => {
-                    if let Some(t) = self.bt_scan.take() {
-                        cx.cancel(t);
-                    }
-                    fail(cx, &bt::scan_failed(&why));
-                }
+                BtEvent::ScanFailed(why) => fail(cx, &bt::scan_failed(&why)),
                 BtEvent::PowerFailed(_) => fail(cx, "Bluetooth didn't turn on"),
                 BtEvent::Failed(why) => {
                     if self.top().0 == PageId::Bluetooth {
@@ -2062,8 +2057,9 @@ impl Settings {
             }
         }
         self.bt_sync();
-        // Off, no scan runs: its timer would only say "Nothing found".
-        if !self.state.bt_on
+        // No scan runs: refused, off, or stopped for a pairing. Its timer
+        // would only say "Nothing found", or cut short the next one.
+        if !self.state.bt_scanning
             && let Some(t) = self.bt_scan.take()
         {
             cx.cancel(t);

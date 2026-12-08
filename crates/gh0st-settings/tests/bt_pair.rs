@@ -227,11 +227,12 @@ fn a_refused_scan_ends_the_pairing_that_waited() {
     bluez.refuse_scan(Some("org.bluez.Error.InProgress"));
     d.keys("x\nenter").pump(400);
     assert_eq!(d.toast(), Some("Bluetooth is busy. Turn it off and on"));
-    // The pairing ended with the scan. Enter starts a new one, instead of
-    // "One moment" for good.
+    // The pairing ended with the scan. Enter on the pad, which kept its
+    // row, starts a new one, instead of "One moment" for good.
     let start = format!("StartDiscovery {ADAPTER}");
     let before = bluez.calls().iter().filter(|c| *c == &start).count();
     d.keys("enter").pump(400);
+    assert_ne!(d.toast(), Some("One moment"));
     let after = bluez.calls().iter().filter(|c| *c == &start).count();
     assert_eq!(after, before + 1, "{:?}", bluez.calls());
 }
@@ -252,4 +253,24 @@ fn a_second_scan_still_lists_what_bluez_saw_lately() {
     assert_ne!(d.toast(), Some("Nothing found. Is it in pairing mode?"));
     d.keys("x\nenter").pump(300);
     assert!(bluez.called(&format!("Pair {jbl_path}")));
+}
+
+#[test]
+fn a_pairing_that_found_its_device_leaves_no_scan_timer_behind() {
+    common::stub_tools();
+    let mut jbl = Dev::new("D8:37:3B:35:E0:81", "JBL Xtreme 3");
+    jbl.hidden = true;
+    let (conn, bluez) = fakebluez::start(true, vec![jbl]);
+    let mut d = Driver::new(Settings::new().with_bluez(conn));
+    d.jobs(2000).pump(200);
+    d.keys("x\nx\nx\nenter").pump(200);
+    // Found, then dropped when the scan stops: pairing looks for it again,
+    // finds it at once and stops that scan.
+    d.keys("u").pump(200).wait(20_100).pump(200);
+    d.keys("x\nenter").pump(400);
+    assert!(bluez.called("Pair /org/bluez/hci0/dev_D8_37_3B_35_E0_81"));
+    assert_eq!(d.toast(), Some("Paired with JBL Xtreme 3"));
+    // The stopped scan's timer would say "Nothing found" now.
+    d.wait(20_100).pump(200);
+    assert_ne!(d.toast(), Some("Nothing found. Is it in pairing mode?"));
 }
