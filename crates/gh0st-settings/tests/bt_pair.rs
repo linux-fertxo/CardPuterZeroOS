@@ -46,6 +46,7 @@ fn scan_pair_and_forget() {
         .collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{calls:?}");
     assert_eq!(d.toast(), Some("Paired with JBL Xtreme 3"));
+    assert!(!bluez.called("RequestDefaultAgent /org/bluez"));
 
     // JBL, connected, is first now: the third row is Buds. A tap asks for
     // a hold; the hold forgets.
@@ -111,6 +112,31 @@ fn pair_pad(mut pad: Dev) -> (Driver, fakebluez::Fake) {
     (d, bluez)
 }
 
+/// Each of `order` was called, after the one before it.
+fn called_in_order(bluez: &fakebluez::Fake, order: &[String]) {
+    let calls = bluez.calls();
+    let mut from = 0;
+    for c in order {
+        let at = calls[from..].iter().position(|x| x == c);
+        let at = at.unwrap_or_else(|| panic!("{c} after {from}: {calls:?}"));
+        from += at + 1;
+    }
+}
+
+/// The retry was Settings' default agent, and gave it back: unregistered,
+/// then an agent again.
+fn agent_given_back(bluez: &fakebluez::Fake) {
+    let a = "/org/bluez";
+    called_in_order(
+        bluez,
+        &[
+            format!("RequestDefaultAgent {a}"),
+            format!("UnregisterAgent {a}"),
+            format!("RegisterAgent {a}"),
+        ],
+    );
+}
+
 #[test]
 fn a_nameless_gamepad_whose_pair_fails_bonds_by_connecting() {
     let mut pad = Dev::new("AA:BB:CC:DD:EE:02", "");
@@ -118,19 +144,20 @@ fn a_nameless_gamepad_whose_pair_fails_bonds_by_connecting() {
     pad.bonds = true;
     let path = pad.path.clone();
     let (d, bluez) = pair_pad(pad);
-    let calls = bluez.calls();
-    let order = [
-        format!("Set {ADAPTER} Pairable=true"),
-        format!("Pair {path}"),
-        format!("Connect {path}"),
-        format!("Set {ADAPTER} Pairable=false"),
-        format!("Set {path} Trusted=true"),
-    ];
-    let at: Vec<usize> = order
-        .iter()
-        .map(|c| calls.iter().position(|x| x == c).expect(c))
-        .collect();
-    assert!(at.windows(2).all(|w| w[0] < w[1]), "{calls:?}");
+    // Default agent for the retry alone: BlueZ asks no other outside Pair.
+    called_in_order(
+        &bluez,
+        &[
+            format!("Set {ADAPTER} Pairable=true"),
+            format!("Pair {path}"),
+            "RequestDefaultAgent /org/bluez".to_string(),
+            format!("Connect {path}"),
+            format!("Set {ADAPTER} Pairable=false"),
+            format!("Set {path} Trusted=true"),
+            "UnregisterAgent /org/bluez".to_string(),
+            "RegisterAgent /org/bluez".to_string(),
+        ],
+    );
     assert_eq!(d.toast(), Some("Paired with Gamepad EE:02"));
 }
 
@@ -142,18 +169,18 @@ fn a_gamepad_that_bonds_after_its_connect_is_trusted_then() {
     pad.bonds_late = true;
     let path = pad.path.clone();
     let (d, bluez) = pair_pad(pad);
-    // The pairing went on past Connect's reply, pairable, till the bond.
-    let calls = bluez.calls();
-    let order = [
-        format!("Connect {path}"),
-        format!("Set {ADAPTER} Pairable=false"),
-        format!("Set {path} Trusted=true"),
-    ];
-    let at: Vec<usize> = order
-        .iter()
-        .map(|c| calls.iter().position(|x| x == c).expect(c))
-        .collect();
-    assert!(at.windows(2).all(|w| w[0] < w[1]), "{calls:?}");
+    // The pairing went on past Connect's reply, pairable and the default
+    // agent, till the bond.
+    called_in_order(
+        &bluez,
+        &[
+            format!("Connect {path}"),
+            format!("Set {ADAPTER} Pairable=false"),
+            format!("Set {path} Trusted=true"),
+            "UnregisterAgent /org/bluez".to_string(),
+            "RegisterAgent /org/bluez".to_string(),
+        ],
+    );
     assert_eq!(d.toast(), Some("Paired with Gamepad EE:05"));
 }
 
@@ -166,6 +193,7 @@ fn a_gamepad_paired_without_keys_kept_is_not_trusted() {
     let path = pad.path.clone();
     let (d, bluez) = pair_pad(pad);
     assert!(!bluez.called(&format!("Set {path} Trusted=true")));
+    agent_given_back(&bluez);
     assert_eq!(d.toast(), Some("Connected to Gamepad EE:08"));
 }
 
@@ -176,12 +204,14 @@ fn a_gamepad_that_drops_before_its_bond_is_not_trusted() {
     let path = pad.path.clone();
     let (mut d, bluez) = pair_pad(pad);
     assert!(bluez.called(&format!("Connect {path}")));
-    // Connected, no bond yet: still pairing, still pairable.
+    // Connected, no bond yet: still pairing, pairable, the default agent.
     assert!(!bluez.called(&format!("Set {ADAPTER} Pairable=false")));
+    assert!(!bluez.called("UnregisterAgent /org/bluez"));
     bluez.drop_link(&path);
     d.pump(300);
     assert!(!bluez.called(&format!("Set {path} Trusted=true")));
     assert!(bluez.called(&format!("Set {ADAPTER} Pairable=false")));
+    agent_given_back(&bluez);
     assert_eq!(d.toast(), Some("Gamepad EE:04 refused to pair"));
 }
 
@@ -193,6 +223,7 @@ fn a_gamepad_that_says_no_is_not_connected() {
     let (d, bluez) = pair_pad(pad);
     assert!(!bluez.called(&format!("Connect {path}")));
     assert!(!bluez.called(&format!("Set {path} Trusted=true")));
+    assert!(!bluez.called("RequestDefaultAgent /org/bluez"));
     assert_eq!(d.toast(), Some("Gamepad EE:06 refused to pair"));
 }
 
@@ -206,6 +237,7 @@ fn a_gamepad_whose_connect_fails_too_says_why_its_pair_did() {
     assert!(bluez.called(&format!("Connect {path}")));
     assert!(!bluez.called(&format!("Set {path} Trusted=true")));
     assert!(bluez.called(&format!("Set {ADAPTER} Pairable=false")));
+    agent_given_back(&bluez);
     assert_eq!(d.toast(), Some("Gamepad EE:07 refused to pair"));
 }
 

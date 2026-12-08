@@ -212,7 +212,7 @@ fn handle(conn: &mut Conn, st: &mut State, log: &Mutex<Vec<String>>, m: Message)
     let member = m.member.clone().unwrap_or_default();
     let mut reply = Message::reply(&m);
     match member.as_str() {
-        "AddMatch" | "RegisterAgent" => {}
+        "AddMatch" => {}
         "GetManagedObjects" => reply = reply.arg(objects(st)),
         "Set" => {
             let prop = m
