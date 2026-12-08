@@ -1995,6 +1995,7 @@ impl Settings {
                 path: d.path.clone(),
                 mac: d.address.clone(),
                 name: d.name.clone(),
+                icon: d.icon.clone(),
                 paired: d.paired,
                 connected: d.connected,
             })
@@ -2063,6 +2064,7 @@ impl Settings {
                     cx.toast(&format!("Type {code:06} on {name}, then Enter"));
                 }
                 BtEvent::AskEnded => cx.toast("Pairing stopped"),
+                BtEvent::ScanFailed(why) => fail(cx, &bt::scan_failed(&why)),
                 BtEvent::PowerFailed(_) => fail(cx, "Bluetooth didn't turn on"),
                 BtEvent::Failed(why) => {
                     if self.top().0 == PageId::Bluetooth {
@@ -2076,6 +2078,13 @@ impl Settings {
             }
         }
         self.bt_sync();
+        // No scan runs: refused, off, or stopped for a pairing. Its timer
+        // would only say "Nothing found", or cut short the next one.
+        if !self.state.bt_scanning
+            && let Some(t) = self.bt_scan.take()
+        {
+            cx.cancel(t);
+        }
         // A watch draws only when asked: during a scan most signals are
         // signal strength, which the page doesn't show.
         if self.bt_shown() != before {

@@ -109,18 +109,17 @@ pub struct Device {
     pub path: String,
     pub mac: String,
     pub name: String,
+    /// BlueZ's kind: `input-gaming`, `audio-card`...
+    pub icon: String,
     pub paired: bool,
     pub connected: bool,
 }
 
 impl Device {
-    /// Its name, or its MAC when it has none.
-    pub fn label(&self) -> &str {
-        if self.name.is_empty() {
-            &self.mac
-        } else {
-            &self.name
-        }
+    /// Its name, or what kind of device it is and the end of its address.
+    /// A gamepad often has no name until it is connected.
+    pub fn label(&self) -> String {
+        super::bt::label(&self.name, &self.mac, &self.icon)
     }
 }
 
@@ -1342,8 +1341,8 @@ fn bluetooth(s: &State) -> Vec<Item> {
             ""
         };
         out.push(Item {
-            icon: Some(if d.connected { "check" } else { "" }),
-            label: d.label().to_string(),
+            icon: Some(super::bt::icon(&d.icon, d.connected)),
+            label: d.label(),
             value: Value::Text(state.into()),
             act: Act::Run(Command::Device(d.path.clone())),
             danger: false,
