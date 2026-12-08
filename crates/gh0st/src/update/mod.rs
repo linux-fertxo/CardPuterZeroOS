@@ -990,11 +990,9 @@ fn report(rep: &mut Reporter, s: &apt::Status) {
             if what.starts_with("Installed ") {
                 rep.installed += 1;
             }
-            // A big upgrade unpacks every package before it configures any,
-            // so the "Installed" lines alone would hold the count near 0 for
-            // most of it, and apt's percent alone can stop short of 100.
-            // Show whichever is further, never more than the total and never
-            // less than before.
+            // A big upgrade unpacks every package before it configures any.
+            // Its "Installed" lines alone would hold the count near 0 for
+            // most of the run, and apt's percent alone can stop short of 100.
             let done = (percent.clamp(0.0, 100.0) * p.m as f32 / 100.0) as u32;
             p.n = p.n.max(rep.installed.max(done).min(p.m.max(1)));
             p.percent = Some(percent.clamp(0.0, 100.0) as u8);
