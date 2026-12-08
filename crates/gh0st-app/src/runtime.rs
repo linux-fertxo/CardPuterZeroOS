@@ -314,6 +314,9 @@ pub(crate) struct Runtime {
     /// A key whose hold has run: its repeats and release go nowhere, so
     /// they can't type into what the hold opened.
     spent: Option<u16>,
+    /// Fn+Esc reached a raw-key page as Esc. Its release goes there too,
+    /// though a tapped Fn comes up first.
+    fn_esc: bool,
     /// The chip whose key is down, and that key: drawn pressed.
     pressed: Option<(u16, u8)>,
     /// The top page heard `covered` for what covers it now.
@@ -389,6 +392,7 @@ impl Runtime {
             hold: None,
             esc_first: None,
             spent: None,
+            fn_esc: false,
             pressed: None,
             covered: false,
             bar: Bar::new(),
@@ -1608,10 +1612,13 @@ impl Runtime {
         // Esc goes back a step on every page, raw-key ones too; Fn+Esc is
         // the Esc key itself, for a program that wants it.
         if raw.code == keys_code::ESC {
-            if raw.fn_ && raw_page {
+            let fn_esc = raw.fn_ || (raw.state != State::Press && self.fn_esc);
+            if fn_esc && raw_page {
+                self.fn_esc = raw.state != State::Release;
                 let plain = gh0st_core::keys::Key { fn_: false, ..*raw };
                 self.call_quiet(top, now, |p, cx| p.raw(&plain, cx));
             } else if raw.state == State::Press {
+                self.fn_esc = false;
                 self.back(top, raw.code, now);
             }
             return;
@@ -3046,10 +3053,15 @@ mod tests {
                 }
             }
             fn raw(&mut self, key: &RawKey, _: &mut Cx) {
-                if key.state == gh0st_core::keys::State::Press {
-                    self.log
+                match key.state {
+                    gh0st_core::keys::State::Press => self
+                        .log
                         .borrow_mut()
-                        .push(format!("raw {} fn {}", key.code, key.fn_));
+                        .push(format!("raw {} fn {}", key.code, key.fn_)),
+                    gh0st_core::keys::State::Release => {
+                        self.log.borrow_mut().push(format!("raw up {}", key.code))
+                    }
+                    _ => {}
                 }
             }
             fn command(&mut self, id: u32, _: Step, _: &mut Cx) {
@@ -3340,6 +3352,24 @@ mod tests {
             d.listen().shell_hello(&["5"]);
             d.keys("esc");
             assert_eq!(d.heard(), ["close-hint"], "Esc is still the way out");
+        }
+
+        #[test]
+        fn a_raw_page_gets_the_esc_release_after_a_tapped_fn() {
+            let (mut d, log) = probe(false, true);
+            // A tapped Fn comes up just after the key it changed.
+            d.keys("down fn\ndown esc\nup fn\nup esc");
+            let esc = gh0st_core::keys::code::ESC;
+            let got: Vec<String> = log
+                .borrow()
+                .iter()
+                .filter(|l| l.starts_with(&format!("raw {esc} ")) || **l == format!("raw up {esc}"))
+                .cloned()
+                .collect();
+            assert_eq!(
+                got,
+                [format!("raw {esc} fn false"), format!("raw up {esc}")]
+            );
         }
 
         #[test]

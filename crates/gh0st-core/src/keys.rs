@@ -448,7 +448,9 @@ impl Keyboard {
                 },
                 now_ms + REPEAT_DELAY_MS,
             ));
-        } else if self.repeat.is_some_and(|(k, _)| k.code == code) || !down && is_modifier(code) {
+        } else if self.repeat.is_some_and(|(k, _)| k.code == code) {
+            // Only the key's own release ends its repeat: a tapped Shift,
+            // Fn or Sym comes up just after the key it changed.
             self.repeat = None;
         }
         Some(key)
@@ -674,6 +676,18 @@ mod tests {
         k.event(code::LEFTALT, 1, 0);
         k.event(code::LEFTSHIFT, 1, 0);
         assert_eq!(press(&mut k, 30).text, Some('A'));
+    }
+
+    #[test]
+    fn a_tapped_modifier_coming_up_leaves_the_held_key_repeating() {
+        let mut k = kb();
+        k.event(code::FN_M5, 1, 0);
+        k.event(code::UP, 1, 1000);
+        k.event(code::FN_M5, 0, 1001);
+        let r = k.repeat_due(1500).unwrap();
+        assert_eq!((r.code, r.state, r.fn_), (code::UP, State::Repeat, true));
+        k.event(code::UP, 0, 1600);
+        assert_eq!(k.repeat_at(), None);
     }
 
     #[test]
