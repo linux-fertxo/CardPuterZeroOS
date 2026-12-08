@@ -177,6 +177,8 @@ pub(crate) struct Reporter {
     /// The Store's engine names the app it installs, not each package
     /// dpkg handles on the way.
     pub keep_item: bool,
+    /// "Installed" lines seen in this install phase.
+    installed: u32,
 }
 
 impl Reporter {
@@ -193,6 +195,7 @@ impl Reporter {
             at: 0,
             path,
             keep_item: false,
+            installed: 0,
         }
     }
 
@@ -982,10 +985,16 @@ fn report(rep: &mut Reporter, s: &apt::Status) {
             if p.phase != Phase::Install {
                 p.phase = Phase::Install;
                 p.n = 0;
+                rep.installed = 0;
             }
             if what.starts_with("Installed ") {
-                p.n = (p.n + 1).min(p.m.max(1));
+                rep.installed += 1;
             }
+            // A big upgrade unpacks every package before it configures any.
+            // Its "Installed" lines alone would hold the count near 0 for
+            // most of the run, and apt's percent alone can stop short of 100.
+            let done = (percent.clamp(0.0, 100.0) * p.m as f32 / 100.0) as u32;
+            p.n = p.n.max(rep.installed.max(done).min(p.m.max(1)));
             p.percent = Some(percent.clamp(0.0, 100.0) as u8);
             if !rep.keep_item {
                 p.item = pkg.clone();
@@ -1374,6 +1383,76 @@ mod tests {
             &apt::status("pmstatus:x:95.0:Installed x (arm64)"),
         );
         assert_eq!((rep.p.n, rep.p.m, rep.p.item.as_str()), (2, 2, "x"));
+        std::mem::forget(rep);
+    }
+
+    #[test]
+    fn unpacking_alone_moves_the_count() {
+        let mut rep = Reporter::new(true);
+        rep.p.m = 174;
+        for (pct, pkg) in [(1.0, "a"), (20.0, "b"), (45.5, "c")] {
+            report(
+                &mut rep,
+                &apt::status(&format!("pmstatus:{pkg}:{pct}:Unpacking {pkg} (arm64)")),
+            );
+        }
+        assert_eq!(rep.p.n, 79);
+        report(
+            &mut rep,
+            &apt::status("pmstatus:c:10.0:Unpacking c (arm64)"),
+        );
+        assert_eq!(rep.p.n, 79, "the count never goes back");
+        report(
+            &mut rep,
+            &apt::status("pmstatus:z:100.0:Installed z (arm64)"),
+        );
+        assert_eq!(rep.p.n, 174);
+        std::mem::forget(rep);
+    }
+
+    #[test]
+    fn the_count_reaches_the_total_only_at_the_end() {
+        // apt's percent for an upgrade of 174: every package unpacks in the
+        // first half, then each one's "Installed" line comes in the second.
+        let m = 174;
+        let mut rep = Reporter::new(true);
+        rep.p.m = m;
+        let mut lines = Vec::new();
+        for i in 0..m {
+            let pct = i as f32 * 50.0 / m as f32;
+            lines.push(format!("pmstatus:p{i}:{pct}:Unpacking p{i} (arm64)"));
+        }
+        for i in 0..m {
+            let pct = 50.0 + (i + 1) as f32 * 50.0 / m as f32;
+            lines.push(format!("pmstatus:p{i}:{pct}:Installed p{i} (arm64)"));
+        }
+        let last = lines.len() - 1;
+        let mut was = 0;
+        for (k, line) in lines.iter().enumerate() {
+            report(&mut rep, &apt::status(line));
+            assert!(rep.p.n >= was, "back from {was} at {line}");
+            if k < last {
+                assert!(rep.p.n < m, "{} of {m} at {line}", rep.p.n);
+            }
+            was = rep.p.n;
+        }
+        assert_eq!(rep.p.n, m);
+
+        // apt's percent can stop short: the Installed lines still finish it.
+        let mut rep = Reporter::new(true);
+        rep.p.m = 3;
+        for pkg in ["a", "b", "c"] {
+            report(
+                &mut rep,
+                &apt::status(&format!("pmstatus:{pkg}:10.0:Installed {pkg} (arm64)")),
+            );
+        }
+        assert_eq!(rep.p.n, 3);
+        report(
+            &mut rep,
+            &apt::status("pmstatus:d:99.0:Installed d (arm64)"),
+        );
+        assert_eq!(rep.p.n, 3, "never past the total");
         std::mem::forget(rep);
     }
 }
