@@ -70,11 +70,12 @@ pub fn label(name: &str, mac: &str, icon: &str) -> String {
         return name.to_string();
     }
     let kind = kind(icon);
-    let n = mac.len();
-    if n == 0 {
+    // By char: a slice by byte would panic on what is not an address.
+    let skip = mac.chars().count().saturating_sub(5);
+    let end: String = mac.chars().skip(skip).collect();
+    if end.is_empty() {
         kind.to_string()
     } else {
-        let end = if n > 5 { &mac[n - 5..] } else { mac };
         format!("{kind} {end}")
     }
 }

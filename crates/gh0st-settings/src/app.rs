@@ -2044,8 +2044,10 @@ impl Settings {
                 }
                 BtEvent::AskEnded => cx.toast("Pairing stopped"),
                 BtEvent::ScanFailed(why) => {
-                    self.bt_scan = None;
-                    cx.toast(&bt::scan_failed(&why));
+                    if let Some(t) = self.bt_scan.take() {
+                        cx.cancel(t);
+                    }
+                    fail(cx, &bt::scan_failed(&why));
                 }
                 BtEvent::PowerFailed(_) => fail(cx, "Bluetooth didn't turn on"),
                 BtEvent::Failed(why) => {
@@ -2060,6 +2062,12 @@ impl Settings {
             }
         }
         self.bt_sync();
+        // Off, no scan runs: its timer would only say "Nothing found".
+        if !self.state.bt_on
+            && let Some(t) = self.bt_scan.take()
+        {
+            cx.cancel(t);
+        }
         // A watch draws only when asked: during a scan most signals are
         // signal strength, which the page doesn't show.
         if self.bt_shown() != before {

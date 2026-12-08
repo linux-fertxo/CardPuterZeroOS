@@ -25,6 +25,14 @@ pub struct Dev {
     pub hidden: bool,
     /// Its Pair call fails with this error.
     pub refuse: Option<&'static str>,
+    /// Its Connect call fails with this error.
+    pub connect_refuse: Option<&'static str>,
+    /// A Connect pairs it, as a pad's HID link can: Paired comes before
+    /// the reply, or after it when `bonds_late`, as on an LE link.
+    pub bonds: bool,
+    pub bonds_late: bool,
+    /// That pairing keeps its keys: BlueZ's `Bonded`.
+    pub keeps_keys: bool,
 }
 
 impl Dev {
@@ -38,6 +46,10 @@ impl Dev {
             connected: false,
             hidden: false,
             refuse: None,
+            connect_refuse: None,
+            bonds: false,
+            bonds_late: false,
+            keeps_keys: true,
         }
     }
 }
@@ -52,6 +64,7 @@ struct State {
 pub struct Fake {
     pub log: Arc<Mutex<Vec<String>>>,
     scan_refuse: Arc<Mutex<Option<&'static str>>>,
+    drops: Arc<Mutex<Vec<String>>>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -69,6 +82,11 @@ impl Fake {
     /// Refuse the next scans, as a kernel that still thinks one runs does.
     pub fn refuse_scan(&self, why: Option<&'static str>) {
         *self.scan_refuse.lock().unwrap() = why;
+    }
+
+    /// The device at `path` drops its link.
+    pub fn drop_link(&self, path: &str) {
+        self.drops.lock().unwrap().push(path.into());
     }
 }
 
@@ -89,6 +107,8 @@ pub fn start(powered: bool, devices: Vec<Dev>) -> (Conn, Fake) {
     let (log2, stop2) = (log.clone(), stop.clone());
     let scan_refuse = Arc::new(Mutex::new(None));
     let scan_refuse2 = scan_refuse.clone();
+    let drops = Arc::new(Mutex::new(Vec::<String>::new()));
+    let drops2 = drops.clone();
     let thread = std::thread::spawn(move || {
         let mut conn = Conn::raw(b).unwrap();
         let mut st = State {
@@ -107,6 +127,12 @@ pub fn start(powered: bool, devices: Vec<Dev>) -> (Conn, Fake) {
                     handle(&mut conn, &mut st, &log2, m);
                 }
             }
+            for path in std::mem::take(&mut *drops2.lock().unwrap()) {
+                if let Some(d) = st.devices.iter_mut().find(|d| d.path == path) {
+                    d.connected = false;
+                }
+                changed(&mut conn, &path, DEVICE, "Connected", Value::Bool(false));
+            }
             let _ = conn.flush();
         }
     });
@@ -115,6 +141,7 @@ pub fn start(powered: bool, devices: Vec<Dev>) -> (Conn, Fake) {
         Fake {
             log,
             scan_refuse,
+            drops,
             stop,
             thread: Some(thread),
         },
@@ -282,7 +309,26 @@ fn handle(conn: &mut Conn, st: &mut State, log: &Mutex<Vec<String>>, m: Message)
                     ("Paired", true)
                 }
                 "Connect" => {
+                    if let Some(err) = d.connect_refuse {
+                        let _ = conn.send(Message::error(&m, err, "refused"));
+                        return;
+                    }
                     d.connected = true;
+                    if d.bonds && !d.paired {
+                        d.paired = true;
+                        let (p, keeps) = (d.path.clone(), d.keeps_keys);
+                        let bond = |conn: &mut Conn| {
+                            changed(conn, &p, DEVICE, "Bonded", Value::Bool(keeps));
+                            changed(conn, &p, DEVICE, "Paired", Value::Bool(true));
+                        };
+                        if d.bonds_late {
+                            changed(conn, &p, DEVICE, "Connected", Value::Bool(true));
+                            let _ = conn.send(reply);
+                            bond(conn);
+                            return;
+                        }
+                        bond(conn);
+                    }
                     ("Connected", true)
                 }
                 _ => {
