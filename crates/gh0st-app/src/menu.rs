@@ -33,7 +33,7 @@ pub(crate) enum Out {
         close: bool,
     },
     Help,
-    /// Ask the shell to go home, as the Home key does.
+    /// Ask the shell to go home, as Fn+Tab does.
     Home,
     Quit,
 }
@@ -402,7 +402,7 @@ pub(crate) struct Sheet {
 
 /// Keys the OS and the SDK give every app.
 const EVERYWHERE: &[(&str, &str)] = &[
-    ("Fn k", "Switch apps"),
+    ("Fn Tab", "Switch apps"),
     ("Fn j", "Screenshot"),
     ("Fn Esc", "The Esc key itself"),
     ("Fn h", "This help"),

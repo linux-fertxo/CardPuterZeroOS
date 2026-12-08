@@ -97,7 +97,7 @@ magic "GH0STKR1" | version 1 | argon2id m t p | salt[16]
 
 - A Secret Service prompt (`Unlock`, `Delete`, `CreateCollection`) asks on
   a shell screen while the shell holds `EVIOCGRAB`. The app in front is
-  parked first, as Fn+K parks it.
+  parked first, as Fn+Tab parks it.
 - An app that can't be parked (run through sudo) or that holds the keyboard
   could read the answer, so the question is refused instead.
 - A prompt's password goes through `unix_chkpwd` and the lock's backoff

@@ -119,7 +119,8 @@ impl Lock {
         if k.state != State::Press {
             return Action::None;
         }
-        if k.is(code::TAB) {
+        // Tab then Enter unlocks; Fn+Tab is the switch key, not Tab.
+        if k.is(code::TAB) && !k.fn_ {
             self.tab_at = Some(now);
             return Action::None;
         }

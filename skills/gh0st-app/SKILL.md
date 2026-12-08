@@ -45,10 +45,10 @@ device.
    Never pick `/dev/input/eventN` by number or by name. In the sandbox that
    path is your app's own keyboard, and it is the only input device there.
 5. **Never grab the keyboard** (`EVIOCGRAB`). The OS needs to see Esc held,
-   Tab held and Fn+K. A grab takes away the user's way out.
+   Tab held and Fn+Tab. A grab takes away the user's way out.
 6. **Leave the OS keys alone.** Esc held 3 s closes your app. Tab held 3 s
-   locks the device. Fn+K goes home. Don't make a long Esc or Tab press do
-   anything in your app.
+   locks the device. Fn+Tab switches apps. Don't make a long Esc or Tab
+   press, or Fn+Tab, do anything in your app.
 7. **Exit within 3 s of SIGTERM.** Save your state, then exit. After 3 s
    the OS kills the whole process group with SIGKILL. A child left running
    keeps your app "open", so stop your children too.
@@ -169,7 +169,7 @@ then step 4 on.
 ## Before you ship
 
 - [ ] Opens from the home screen on stock and on Gh0st OS.
-- [ ] Keys work. Fn+K goes home, and the app comes back drawn whole.
+- [ ] Keys work. Fn+Tab switches away, and the app comes back drawn whole.
 - [ ] Esc held 3 s closes it, with no process left behind (`ps -ef`).
 - [ ] No `sudo`, `pkexec` or `/root` anywhere in the app.
 - [ ] No `/dev/fb0`, `/dev/fb1` or `/dev/input/eventN` hardcoded.

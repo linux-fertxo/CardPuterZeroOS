@@ -169,8 +169,8 @@ impl LineEdit {
         self.caret = self.text.len();
     }
 
-    /// A key, as the device or a key script sends it. Left, Right and End
-    /// move, a character types. Delete deletes before the caret, as
+    /// A key, as the device or a key script sends it. Left, Right, Home and
+    /// End move, a character types. Delete deletes before the caret, as
     /// Backspace does: the caret moves with Fn held, and Fn turns the
     /// Del key into Delete. Backspace on an empty line, Enter, Esc, Tab,
     /// Up and Down are the owner's.
@@ -186,6 +186,10 @@ impl LineEdit {
             }
             code::RIGHT => {
                 self.right();
+                return Outcome::Moved;
+            }
+            code::HOME => {
+                self.start();
                 return Outcome::Moved;
             }
             code::END => {
@@ -240,6 +244,20 @@ mod tests {
         assert!(!l.left());
         l.end();
         assert_eq!(l.caret(), 2);
+    }
+
+    #[test]
+    fn home_and_end_go_to_the_ends() {
+        let mut kb = Keyboard::new(Vec::new());
+        let mut l = typed("abc");
+        assert_eq!(l.key(&press(&mut kb, code::HOME)), Outcome::Moved);
+        assert_eq!(l.caret(), 0);
+        assert_eq!(l.key(&press(&mut kb, code::END)), Outcome::Moved);
+        assert_eq!(l.caret(), 3);
+        // The device sends Fn+K as Home with Fn still down.
+        kb.event(code::FN_M5, 1, 0);
+        assert_eq!(l.key(&press(&mut kb, code::HOME)), Outcome::Moved);
+        assert_eq!(l.caret(), 0);
     }
 
     #[test]

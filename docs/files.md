@@ -63,7 +63,7 @@ not shown.
 | `i` | Info: kind, size, changed, access, link target, folder |
 | `e` | Extract an archive here, into a new folder named after it |
 | `t` | Transfers |
-| Fn+L, Fn+M, Fn+N | A screen up, a screen down, the last row |
+| Fn+L, Fn+M, Fn+K, Fn+N | A screen up, a screen down, the first row, the last row |
 
 Chips: 4 Mark, 5 Copy, 6 Paste, 7 Cut, 8 the menu. Mark takes key 4 from
 Esc, which still goes up a folder. They stay on their keys; Paste is grey

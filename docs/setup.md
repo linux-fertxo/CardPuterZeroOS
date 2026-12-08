@@ -82,7 +82,7 @@ settings. A wrong letter says "Typo. The van outside saw that."
 | 5 | The bars | Callouts to the top bar. "See 7? It says Don't. So don't." | the Don't chip: "You pressed it. Of course you did." |
 | 6 | Rows | "Put on your tinfoil hat. Turn paranoia up." A switch, a choice, a page. | hat on, Paranoia at Max: "Fashionable and unreadable." |
 | 7 | Menu and help | "Secret menu on 8. Find Next lesson. Tell no one. Fn and H list every key." | Next lesson from the menu: "It was never secret. Act surprised." |
-| 8 | Taking care | "Hold 7 to self-destruct. Relax, it's a drill." Erasing wants a hold; so does leaving an app, Esc; Fn+K switches. | the red Boom chip held: "Boom. Nothing happened. Breathe." |
+| 8 | Taking care | "Hold 7 to self-destruct. Relax, it's a drill." Erasing wants a hold; so does leaving an app, Esc; Fn+Tab switches. | the red Boom chip held: "Boom. Nothing happened. Breathe." |
 | 9 | Graduation | "Training complete. You were never here. Unlocked: Phantom, a palette for ghosts." | Enter wears it, 6 Later keeps the look |
 
 **The reward.** Reaching Graduation sets `gh0st.tour_done`, which setup's config carries
@@ -90,7 +90,7 @@ into the user's. Phantom, near-black with a pale violet accent, is a built-in pa
 (`theme::EARNED`) that Settings > Appearance lists only once it is set.
 
 Screens 5 to 8 use the real chips, rows, menu and help, so what the user tried there is
-what every app does. Holding Esc and Fn+K are described, not tried: no app runs yet.
+what every app does. Holding Esc and Fn+Tab are described, not tried: no app runs yet.
 
 Rules for the account step:
 
@@ -147,8 +147,8 @@ again.
 choices land in its own `config.json` through `Cx::settings()`, and theme setup at once.
 `user-create` installs that file into the new home.
 
-**No shell runs during setup.** Setup lights the panel at start when it is dark. Fn+K and
-holding Esc do nothing; the training only describes them. Missing: the brightness keys,
+**No shell runs during setup.** Setup lights the panel at start when it is dark. Fn+Tab
+switches nothing and holding Esc closes nothing; the training only describes them. Missing: the brightness keys,
 and powering off after 10 idle minutes on battery.
 
 ## Power cuts

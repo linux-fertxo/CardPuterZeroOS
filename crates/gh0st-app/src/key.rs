@@ -142,6 +142,10 @@ mod tests {
         assert_eq!(map(&bksp, true, [false; 4]), Some(Key::Delete));
         let z = press(&mut kb, code::Z);
         assert_eq!(map(&z, true, [false; 4]), Some(Key::Left));
+        // The device's own Fn+K: Home, with Fn still down.
+        let home = press(&mut kb, code::HOME);
+        assert_eq!(map(&home, true, [false; 4]), Some(Key::Other(code::HOME)));
+        assert_eq!(map(&home, false, [false; 4]), Some(Key::Other(code::HOME)));
     }
 
     #[test]

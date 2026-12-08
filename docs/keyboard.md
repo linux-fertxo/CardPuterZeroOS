@@ -44,7 +44,7 @@ Esc goes back to the hosts, as everywhere in the OS. Fn+Esc sends Esc.
 | Sym and a key | its symbol, with Shift set as the symbol needs |
 | Fn and F Z X C | the arrows |
 | Fn and L, M, N | Page Up, Page Down, End |
-| Fn and Tab | Home (Fn+K stays the OS's app switcher) |
+| Fn and K | Home |
 | Fn and Bksp | Delete |
 | Fn and Q, W, E | play or pause, previous, next |
 | Fn and 1 to 0, O, P | F1 to F12 |
@@ -55,8 +55,8 @@ The keyboard is a US keyboard, and says so to every host: one layout. A
 host set to another layout types its own characters for these keys, as any
 US keyboard would there.
 
-The OS keeps Fn+K, Fn+H and the volume, brightness and screenshot keys.
-Help, the menu, dialogs, Fn+K and the screen going dark let go of every
+The OS keeps Fn+Tab, Fn+H and the volume, brightness and screenshot keys.
+Help, the menu, dialogs, Fn+Tab and the screen going dark let go of every
 key the host holds.
 
 ## Bluetooth
@@ -128,7 +128,7 @@ gadget driver sends no country code, and configfs has no knob for one.
 
 ## Leaving the front
 
-On Fn+K or the dark the app lets go of every key. If it may run behind
+On Fn+Tab or the dark the app lets go of every key. If it may run behind
 (the default, Settings > Apps), a computer stays connected and a phone is
 let go, so its own keyboard comes back; the host's page changes that. If it
 may not, it unregisters from BlueZ and stops the USB keyboard first.

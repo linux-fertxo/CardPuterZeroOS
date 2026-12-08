@@ -311,7 +311,7 @@ impl Driver {
         self
     }
 
-    /// Another app comes in front, as Fn+K does: no keys, no frames.
+    /// Another app comes in front, as Fn+Tab does: no keys, no frames.
     pub fn pause(&mut self) -> &mut Driver {
         self.rt.pause_input(self.now);
         self

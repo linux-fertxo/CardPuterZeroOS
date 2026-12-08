@@ -211,7 +211,7 @@ The shell decides, as it does for the keyring's questions:
   app's process group does not count, and neither does a program left to
   the shell when its parent exited.
 - Not while the device is locked or dark: the request waits.
-- The caller is parked as Fn+K parks it, and comes back when the chooser or
+- The caller is parked as Fn+Tab parks it, and comes back when the chooser or
   the opened app closes.
 
 ## Limits

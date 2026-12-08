@@ -69,8 +69,8 @@ impl TextField {
         self.masked = !show;
     }
 
-    /// Types, moves the caret, deletes and submits. Other keys return
-    /// `None`, as does Backspace on an empty field.
+    /// Types, moves the caret (Home and End too), deletes and submits.
+    /// Other keys return `None`, as does Backspace on an empty field.
     pub fn key(&mut self, key: Key) -> Option<Edit> {
         let l = &mut self.line;
         let changed = |did: bool| Some(if did { Edit::Changed } else { Edit::Moved });
@@ -85,6 +85,10 @@ impl TextField {
             }
             Key::Right => {
                 l.right();
+                Some(Edit::Moved)
+            }
+            Key::Other(code::HOME) => {
+                l.start();
                 Some(Edit::Moved)
             }
             Key::Other(code::END) => {
@@ -139,6 +143,9 @@ mod tests {
         assert_eq!(f.key(Key::Backspace), Some(Edit::Moved));
         assert_eq!(f.key(Key::Other(code::END)), Some(Edit::Moved));
         assert_eq!(f.caret(), 3);
+        assert_eq!(f.key(Key::Other(code::HOME)), Some(Edit::Moved));
+        assert_eq!(f.caret(), 0);
+        f.key(Key::Other(code::END));
         assert_eq!(f.key(Key::Right), Some(Edit::Moved));
     }
 }

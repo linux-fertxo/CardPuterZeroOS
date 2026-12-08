@@ -489,7 +489,11 @@ struct Shell {
     openers: Vec<App>,
     /// Portal requests waiting for the keys to be up and the screen on.
     portal: std::collections::VecDeque<PortalAsk>,
-    home_armed: bool,
+    /// Fn+Tab went down on a shell screen: its release switches.
+    switch_armed: bool,
+    /// Fn+Tab went down over an app: that Tab is the shell's, up to its
+    /// release, and is never typed to the app.
+    tab_os: bool,
     swallow_release: Option<u16>,
     /// Fn went down in the dark with no key since: its release wakes.
     dark_fn: Option<u16>,
@@ -770,7 +774,8 @@ impl Shell {
             return_to: Vec::new(),
             openers: Vec::new(),
             portal: Default::default(),
-            home_armed: false,
+            switch_armed: false,
+            tab_os: false,
             swallow_release: None,
             dark_fn: None,
             esc_hold: HeldKey::default(),
@@ -2400,14 +2405,23 @@ impl Shell {
                 if c == code::ESC && v != 2 {
                     self.esc_down = v == 1;
                 }
+                // Fn+Tab switches apps: that Tab is the shell's alone, from
+                // its press to its release, even if Fn comes up first.
+                if c == code::TAB && v == 1 {
+                    self.tab_os = self.app_front() && self.kb.fn_held(now);
+                }
+                let os_tab = c == code::TAB && self.tab_os;
                 // Over an app the shell only listens: Tab reaches the app too.
-                if self.app_front() {
+                if self.app_front() && !os_tab {
                     self.tab_hold.key(c, v, now, self.held.len() == 1);
                     // One the shell types into gets every key, as it would
                     // from the device.
                     if let Some(t) = self.tasks.front() {
                         t.type_key(c, v);
                     }
+                }
+                if os_tab && v == 0 {
+                    self.tab_os = false;
                 }
                 if let Some(k) = self.kb.event(c, v, now) {
                     self.on_key(k, now);
@@ -3056,7 +3070,7 @@ impl Shell {
     }
 
     /// Dark over an app: the shell takes the keyboard, then parks the app
-    /// as Fn+K does. An app that holds the keyboard itself or can't be
+    /// as Fn+Tab does. An app that holds the keyboard itself or can't be
     /// paused keeps the screen on: the shell can't see its keys or stop
     /// its drawing.
     fn dark_over_app(&mut self, now: u64) {
@@ -3667,7 +3681,7 @@ impl Shell {
         if leave && self.pending.is_none() {
             self.pending = Some(Pending::Leave);
         }
-        // The menu's Home row: as the Home key over the app.
+        // The menu's Home row: as Fn+Tab over the app.
         if home && self.pending.is_none() {
             self.pending = Some(Pending::Pause);
         }
@@ -4089,12 +4103,6 @@ impl Shell {
             }
             return;
         }
-        if k.is(code::HOME) {
-            if armed(&mut self.home_armed) {
-                self.notices_back();
-            }
-            return;
-        }
         if k.state == State::Release {
             return;
         }
@@ -4456,6 +4464,29 @@ impl Shell {
             self.esc_hold.cancel();
             self.dirty = true;
         }
+        // Fn+Tab switches apps. Its release acts, even if Fn came up
+        // first, and held it never locks as Tab does.
+        if k.is(code::TAB) && k.state == State::Press && !k.fn_ {
+            // A lost release must not turn the next Tab into a switch.
+            self.switch_armed = false;
+        }
+        if k.is(code::TAB) && (k.fn_ || self.switch_armed) {
+            match k.state {
+                State::Press => self.switch_armed = true,
+                State::Release if std::mem::take(&mut self.switch_armed) => {
+                    let quiet = self.home_menu.is_some() || self.power.is_some();
+                    match self.screen {
+                        Screen::Switcher => self.switcher_back(),
+                        Screen::Notices => self.notices_back(),
+                        // Opened from home, the switcher starts on Home: what is in front.
+                        Screen::Home if !quiet => self.open_switcher(Back::Home, 0),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.screen == Screen::Home && self.power.is_some() {
             self.power_key(&k, now);
             return;
@@ -4490,19 +4521,6 @@ impl Shell {
             self.menu_key(k);
             return;
         }
-        if k.is(code::HOME) {
-            match k.state {
-                State::Press => self.home_armed = true,
-                State::Release if self.home_armed => {
-                    self.home_armed = false;
-                    // Opened from home, the switcher starts on Home: what is in front.
-                    let at = 0;
-                    self.open_switcher(Back::Home, at);
-                }
-                _ => {}
-            }
-            return;
-        }
         match self.home.mode() {
             Mode::Nav => self.nav_key(k),
             Mode::Search => self.search_key(k),
@@ -4510,14 +4528,15 @@ impl Shell {
     }
 
     /// Keys while an app is in front. The app reads them too: the shell
-    /// takes only the Home key, ESC held, and the global keys.
+    /// takes only Fn+Tab, which it never types to the app, ESC held, and
+    /// the global keys.
     fn app_key(&mut self, k: &Key) {
         if is_screenshot(k) && k.state == State::Press {
             let msg = screenshot_message(self.screenshot());
             self.toast(msg);
             return;
         }
-        if k.is(code::HOME) && k.state == State::Press {
+        if keys::switch_key(k) && k.state == State::Press {
             self.pending = Some(Pending::Pause);
             return;
         }
@@ -5374,7 +5393,7 @@ impl Shell {
     }
 
     /// A click on the bar, where a key does the same. Over an app, its
-    /// icon goes home, as the Home key, and a back arrow is its Esc. On home and the switcher, the mark
+    /// icon goes home, as Fn+Tab does, and a back arrow is its Esc. On home and the switcher, the mark
     /// is home, an app's slot brings it up as its card would, and the bell
     /// opens the notifications.
     fn bar_click(&mut self, s: BarSpot, x: i32, y: i32) {
@@ -6093,7 +6112,7 @@ impl Shell {
         self.toast = None;
     }
 
-    /// The app in front asked to step back (`leave`): it is parked as Fn+K
+    /// The app in front asked to step back (`leave`): it is parked as Fn+Tab
     /// parks it, running on behind if it may, and the app that opened it
     /// comes back, or home.
     fn leave_front(&mut self, now: u64) {
@@ -6121,7 +6140,7 @@ impl Shell {
         }
     }
 
-    /// Fn+K over an app: pause it, keep its frame, open the switcher.
+    /// Fn+Tab over an app: pause it, keep its frame, open the switcher.
     fn pause_front(&mut self, now: u64) {
         match self.park_front(now) {
             Ok(id) => {
@@ -6287,7 +6306,8 @@ impl Shell {
         self.kb.reset();
         self.enter_armed = false;
         self.esc_armed = false;
-        self.home_armed = false;
+        self.switch_armed = false;
+        self.tab_os = false;
         self.esc = EscHold::default();
         self.mouse_held = 0;
         // A Tab let go over an app never reached home's hold: left set, it
@@ -6421,7 +6441,7 @@ impl Shell {
             .map_or(0, |i| i + 1)
     }
 
-    /// Esc on the switcher, or Fn+K again: back to where it was opened.
+    /// Esc on the switcher, or Fn+Tab again: back to where it was opened.
     fn switcher_back(&mut self) {
         self.switcher.cancel_hold();
         match self.back.clone() {
@@ -6493,12 +6513,6 @@ impl Shell {
         }
         if k.is(code::ESC) {
             if armed(&mut self.esc_armed) {
-                self.switcher_back();
-            }
-            return;
-        }
-        if k.is(code::HOME) {
-            if armed(&mut self.home_armed) {
                 self.switcher_back();
             }
             return;
@@ -7375,7 +7389,7 @@ enum MenuAct {
     Folder,
     Layout,
     Find,
-    /// Switch apps left the menu for this: it has 4 and Fn+K.
+    /// Switch apps left the menu for this: it has 4 and Fn+Tab.
     Notices,
     Lock,
     Power,

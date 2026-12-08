@@ -134,7 +134,7 @@ An entry without a field code opens no files.
     keys held go up in it.
   - While either kind is in front, the shell holds the device's keyboard
     (`EVIOCGRAB`), so no other program reads it. It reads every key there
-    itself, for Fn+K, Esc held, the volume and media keys, and the screen
+    itself, for Fn+Tab, Esc held, the volume and media keys, and the screen
     timeout. A headset's consumer keys come from its own evdev node.
   - Only a stock app outside a sandbox (Isolation off) or with Direct
     keyboard reads the device's keyboard itself: the shell lets go of it then.
@@ -223,7 +223,7 @@ App to shell:
 | `open-file` path | Open a file in the app its type opens with, as `open` does. The path is absolute and the file exists. The shell toasts if none does |
 | `open-with` name path | Open a file in app `name`. The path is absolute and the file exists |
 | `leave` | Step back without closing: the app that opened this one comes back, or home, and this one runs on behind if it may (a player whose music plays on) |
-| `home` | Go home, as the Home key: the app is paused and the switcher opens on it. The menu's Home row sends it. Only the app in front, and only to a shell whose `hello` offered `home` |
+| `home` | Go home, as Fn+Tab: the app is paused and the switcher opens on it. The menu's Home row sends it. Only the app in front, and only to a shell whose `hello` offered `home` |
 | `close-hint` | Esc reached the app's first page, where it has no page to go back to: the shell shows its strip at once, "Hold Esc to close" the app, for 2 s or while Esc is held. Only the app in front, and only one the user may close |
 
 Shell to app:
@@ -287,7 +287,7 @@ one. On M5's driver, and on stock M5 OS, there is no mouse.
 - **Any other app**, stock ones included, hears nothing, and the cursor
   hides over it.
 - **On the bar**, a click does what a key would. Over an app, its icon goes
-  home, as the Home key. On a page with a step to go back the icon is a
+  home, as Fn+Tab. On a page with a step to go back the icon is a
   back arrow: a click or a tap on it, or on the title after it, is the
   app's Esc. A finger and a two-button mouse go back this way, and go
   home from there by the menu's Home row. The
@@ -393,16 +393,19 @@ to the newest stopped player, so play starts it again. The shell has no bus
 connection and names no player, so any MPRIS player works, not only Media.
 
 The keyring's questions show on a shell screen. The app in front is parked
-for it, as Fn+K parks it, and gets `pause` and `resume` on its link.
+for it, as Fn+Tab parks it, and gets `pause` and `resume` on its link.
 
 ## Pausing
 
-- Fn+K (`KEY_HOME`) pauses the app in front and opens the switcher. On the
-  home screen a tap of Tab opens it too, and closes it. Tab held 3 s on home
-  or in the switcher locks. The app
-  sees Fn and Home pressed and released; the shell waits until every key is
-  up, then sends SIGSTOP to the group.
-- Over an app Tab still reaches the app, and the shell listens too. Held
+- Fn+Tab pauses the app in front and opens the switcher. On home it opens
+  the switcher too, and in the switcher or the notifications it goes back.
+  On home a tap of Tab opens the switcher as well, and closes it. Tab held
+  3 s on home or in the switcher locks; Fn+Tab held does not. An app the
+  shell types into sees Fn but never that Tab. One that reads the device's
+  keyboard itself sees Fn down, Tab down and Tab up. The shell waits until
+  every key is up, then sends SIGSTOP to the group.
+- Fn+K is Home, a key like any other: the app in front gets it.
+- Over an app a plain Tab still reaches the app, and the shell listens too. Held
   alone, the strip says "Hold Tab to lock" at 1.5 s, its line filling to
   3 s; then it says to let go, and the lock comes when Tab is up, so the app sees the whole press.
   Another key while Tab is down means the app is in use: no lock. An app
@@ -459,7 +462,7 @@ for it, as Fn+K parks it, and gets `pause` and `resume` on its link.
   drawing shows over it.
 - A paused app is stopped as a process group and its cgroup is frozen, so
   what it started on its own (`setsid`) stops too. One whose group won't
-  stop (a member stuck in the kernel) stays in front; Fn+K says so, and it
+  stop (a member stuck in the kernel) stays in front; Fn+Tab says so, and it
   keeps the screen on, as the shell can't stop it drawing over the lock.
 
 ## The app menu
@@ -498,7 +501,7 @@ the same.
   The rest stay on the app's settings page, opened from the menu.
 - The SDK adds Help and Close app last. Close app is what Esc held does,
   as a row: it asks first. Under the shell, Home sits between them: it is
-  the Home key as a row, for a finger or a mouse on a page whose bar shows
+  Fn+Tab as a row, for a finger or a mouse on a page whose bar shows
   the back arrow.
 
 **Help**

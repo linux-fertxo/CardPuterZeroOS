@@ -48,6 +48,10 @@ The first versioned SDK. What lands on `sdk-v1` only adds to it.
   `Cx::net_tool_folder` is where the tool writes. An app asks with
   `X-Gh0st-Permissions=nettools`. `testing::FakeNetTools` stands in for
   the helper in tests.
+- 2026-12-08: Fn+Tab switches apps under the shell, so it is no longer
+  free for an app's own commands. Fn+K is Home, and reaches pages as
+  `Key::Other(codes::HOME)`. On Home a field moves its caret to the start
+  and a list goes to its first row.
 
 Other languages, through `libgh0st_app` (`crates/gh0st-app-c`):
 

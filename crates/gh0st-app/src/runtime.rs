@@ -2064,7 +2064,7 @@ impl Runtime {
                         self.close_overlay();
                         self.quit_all();
                     }
-                    // The shell pauses the app, as for the Home key.
+                    // The shell pauses the app, as for Fn+Tab.
                     Out::Home => {
                         self.close_overlay();
                         if let Some(l) = &self.link {

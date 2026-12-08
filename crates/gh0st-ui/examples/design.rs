@@ -825,7 +825,7 @@ fn help(t: &Theme) -> Canvas {
         ("#", "Keys"),
         ("Esc", "Back; hold to close"),
         ("Enter", "Open"),
-        ("Fn k", "Switch apps"),
+        ("Fn Tab", "Switch apps"),
     ];
     for (k, label) in lines {
         if k == "#" {

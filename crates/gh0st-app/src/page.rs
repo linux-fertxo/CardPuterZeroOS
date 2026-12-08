@@ -858,7 +858,7 @@ impl Cx<'_> {
     }
 
     /// Steps back without closing: the app that opened this one comes back
-    /// (or home), and this app runs on behind, as after Fn+K, if it may run
+    /// (or home), and this app runs on behind, as after Fn+Tab, if it may run
     /// in the background. A player leaving its page while music plays
     /// asks this. Without a shell the app closes instead.
     pub fn leave(&mut self) {

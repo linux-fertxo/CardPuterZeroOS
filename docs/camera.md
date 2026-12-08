@@ -261,9 +261,9 @@ it once the helper writes DNG.
   Auto's.
 
 - The screen stays on while the camera is in front (`awake`), recording or
-  not: framing a shot takes as long as it takes. Home, a lock or the power
-  key end it.
-- A pause (Fn+K, the screen going dark, a lock) stops a recording, saves it
+  not: framing a shot takes as long as it takes. Fn+Tab, a lock or the
+  power key end it.
+- A pause (Fn+Tab, the screen going dark, a lock) stops a recording, saves it
   and closes the sensor. The return starts the preview again.
 - Shooting stops with less than 64 MB free on the card.
 

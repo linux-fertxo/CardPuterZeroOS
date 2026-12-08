@@ -1,7 +1,8 @@
 //! Keys from raw evdev codes, without libinput or xkbcommon. The TCA8418
 //! driver sends letters and digits as US codes, and its symbol layer as reused
 //! codes that a table turns into characters (stock `cp0_keyboard_keymap.c`).
-//! Fn is held like Shift. Arrows are Fn+F/Z/X/C, Home is Fn+K.
+//! Fn is held like Shift. Arrows are Fn+F/Z/X/C, Home is Fn+K, and Fn+Tab
+//! switches apps.
 
 /// Linux input codes this keyboard sends.
 pub mod code {
@@ -18,7 +19,7 @@ pub mod code {
     pub const F10: u16 = 68;
     pub const RIGHTCTRL: u16 = 97;
     pub const RIGHTALT: u16 = 100;
-    /// Fn+K. Opens the app switcher.
+    /// Fn+K. A plain Home: the OS leaves it to apps.
     pub const HOME: u16 = 102;
     /// Fn+H. Opens the app's menu.
     pub const HELP: u16 = 138;
@@ -390,6 +391,13 @@ impl Keyboard {
         self.repeat_all = on;
     }
 
+    /// Fn is down now, by the rule `event` keeps: a key that comes next
+    /// would carry it.
+    pub fn fn_held(&self, now_ms: u64) -> bool {
+        self.fn_down
+            .is_some_and(|t| now_ms.saturating_sub(t) < FN_STALE_MS)
+    }
+
     /// The map file the launcher names (`APPLAUNCH_LINUX_KEYBOARD_MAP`), else
     /// the stock one, else the built-in table.
     pub fn load() -> Keyboard {
@@ -509,14 +517,14 @@ impl Keyboard {
     }
 }
 
-/// Keys the OS acts on: Fn+K opens the switcher, Help opens the app's help,
-/// the rest are volume, brightness, screenshots and the media keys. A
-/// program that forwards keys (a terminal, a remote keyboard) drops them.
+/// Keys the OS acts on: Help opens the app's help, the rest are volume,
+/// brightness, screenshots and the media keys. A program that forwards keys
+/// (a terminal, a remote keyboard) drops them. Fn+Tab, the switch key, never
+/// reaches an app the shell types into.
 pub fn os_key(c: u16) -> bool {
     matches!(
         c,
-        code::HOME
-            | code::HELP
+        code::HELP
             | code::MUTE
             | code::VOLUMEDOWN
             | code::VOLUMEUP
@@ -525,6 +533,11 @@ pub fn os_key(c: u16) -> bool {
             | code::SYSRQ
             | code::PRINT
     ) || media_key(c)
+}
+
+/// Fn+Tab: the shell's key to switch apps.
+pub fn switch_key(k: &Key) -> bool {
+    k.is(code::TAB) && k.fn_
 }
 
 /// Next, play or pause, previous and stop: Fn+Q, W and E.
@@ -564,6 +577,22 @@ mod tests {
 
     fn press(k: &mut Keyboard, code: u16) -> Key {
         k.event(code, 1, 0).unwrap()
+    }
+
+    #[test]
+    fn fn_tab_is_the_switch_key_and_fn_k_is_home() {
+        let mut k = kb();
+        assert!(!k.fn_held(0));
+        k.event(code::FN_M5, 1, 0);
+        assert!(k.fn_held(5));
+        assert!(!k.fn_held(FN_STALE_MS), "a stale Fn counts for nothing");
+        let tab = press(&mut k, code::TAB);
+        assert!(switch_key(&tab));
+        k.event(code::FN_M5, 0, 0);
+        assert!(!k.fn_held(0));
+        assert!(!switch_key(&press(&mut k, code::TAB)), "Tab alone types");
+        assert!(!os_key(code::HOME), "Home is the app's");
+        assert!(os_key(code::HELP));
     }
 
     #[test]

@@ -2205,6 +2205,7 @@ impl Editor {
         match keys::layered(k) {
             code::PAGEUP => self.vertical(-(self.rows() as i64 - 1), sel),
             code::PAGEDOWN => self.vertical(self.rows() as i64 - 1, sel),
+            code::HOME => self.line_edge(false, sel),
             code::END => self.line_edge(true, sel),
             _ if self.read_only => {}
             code::ENTER | code::BACKSPACE | code::DELETE | code::TAB if self.held(cx) => {}
@@ -2814,7 +2815,7 @@ impl Page for Editor {
         ));
         c.add(here(
             Command::action(cmd::LINE_START, "Line start")
-                .keys("Ctrl+a")
+                .keys("Ctrl+a Home")
                 .keys_only(),
         ));
         c.add(here(

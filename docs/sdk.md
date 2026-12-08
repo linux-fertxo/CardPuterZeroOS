@@ -330,7 +330,7 @@ stock's launcher holds Esc the same 3 s. A mouse's middle button held is
 the same hold. Close app, the menu's last row, is the same close as a
 command, for a mouse or a touch: it asks, then every page stops as on
 SIGTERM. Under a shell that offers it, the menu has a Home row before
-Close app: the Home key as a row (`home`), and the shell pauses the app. `cx.quit()` ends the app from code.
+Close app: Fn+Tab as a row (`home`), and the shell pauses the app. `cx.quit()` ends the app from code.
 
 ## Keys
 
@@ -346,7 +346,9 @@ Close app: the Home key as a row (`home`), and the shell pauses the app. `cx.qui
 
 8 opens the app menu and Fn+H opens Help; neither reaches a page. While the
 page types, 8 types. Fn+Esc goes back as Esc does, except on a raw-key page,
-where it is the Esc key itself.
+where it is the Esc key itself. Under the shell, Fn+Tab switches apps and
+the page never gets that Tab. Home (Fn+K) and End (Fn+N) are the page's:
+they come as `Key::Other(codes::HOME)` and `Key::Other(codes::END)`.
 
 The OS acts on the brightness, volume, mute and screenshot keys itself. They
 still reach the page as `Key::Other`, so a page that shows those values can
@@ -476,10 +478,10 @@ A choice with two keys steps back on the first and forward on the second.
   for a mode the user wants to use at once.
 - **Hints.** `.hint(word)` names a command for a page that draws its own
   hint bar: `Commands::hints()` lists the live ones.
-- **Fn.** Fn with Space, Enter, Tab, R, T, Y, G or V arrives as that key with
+- **Fn.** Fn with Space, Enter, R, T, Y, G or V arrives as that key with
   Fn held: `"Fn+Space"`, `"Fn+r"`. The Fn layer changes every other key, and
   no program reads Fn, so these are free for an app's own commands even
-  while it types.
+  while it types. Fn+Tab is not: under the shell it switches apps.
 - **Disabled.** `.enabled(false)` dims the row and its keys do nothing.
 - **Raw keys.** Commands come first for raw-key pages too: `raw` gets only
   the keys no live command took.
@@ -683,9 +685,10 @@ on screen, where a digit that picks a row counts from.
 
 A long list, such as a folder's, wants `List::stopping()`: Up and Down stop
 at its ends instead of wrapping. Every list moves a screen at a time on PgUp
-and PgDn (Fn+L and Fn+M), and End goes to its last row. `.marked(true)` picks
-a row for an action on many, as files to copy: an accent wash, and a check in
-place of its icon. The page keeps which rows are marked.
+and PgDn (Fn+L and Fn+M). Home (Fn+K) goes to its first row and End (Fn+N)
+to its last. `.marked(true)` picks a row for an action on many, as files to
+copy: an accent wash, and a check in place of its icon. The page keeps
+which rows are marked.
 
 ## Text input
 
@@ -730,13 +733,13 @@ impl Page for Rename {
 
 `TextField::masked()` shows dots, for passwords.
 
-A field has a caret. Left and Right (Fn+Z, Fn+C) move it and End (Fn+N)
-takes it to the end. Typing goes in at the caret. Backspace deletes before
-it, and so does Delete (Fn+Bksp), since Fn is often still held from moving. `key` returns `Edit::Moved` for these keys, even when the caret
-can't go further, so a page doesn't also act on Left or Right. There is no
-Home key: Fn+K is the OS's. A command the page binds runs before the field
-sees the key, so a page that binds `del` turns it off while a field has
-focus.
+A field has a caret. Left and Right (Fn+Z, Fn+C) move it, Home (Fn+K)
+takes it to the start and End (Fn+N) to the end. Typing goes in at the
+caret. Backspace deletes before it, and so does Delete (Fn+Bksp), since Fn
+is often still held from moving. `key` returns `Edit::Moved` for these
+keys, even when the caret can't go further, so a page doesn't also act on
+Left or Right. A command the page binds runs before the field sees the
+key, so a page that binds `del` turns it off while a field has focus.
 
 ### Forms
 
