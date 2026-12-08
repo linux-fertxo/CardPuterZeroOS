@@ -1,7 +1,5 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
-    # The shell watches it for the top bar's mark.
-    systemd-tmpfiles --create gh0st-nettools.conf >/dev/null 2>&1 || true
     systemctl enable --now gh0st-nettools.socket >/dev/null 2>&1 || true
 fi

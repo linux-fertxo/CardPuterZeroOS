@@ -11,6 +11,8 @@ SocketMode=0666
 Accept=yes
 MaxConnections=8
 MaxConnectionsPerSource=4
+# So a purge leaves no socket for sandboxes to hide.
+RemoveOnStop=yes
 
 [Install]
 WantedBy=sockets.target

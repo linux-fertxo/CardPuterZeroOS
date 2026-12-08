@@ -17,8 +17,9 @@ gh0st kali remove     # delete the rootfs and gh0st-kali
 ```
 
 All but `status` ask for the password first, through sudo, at the
-Terminal. Root is the user's alone (`isolation.md`). Once Kali is
-installed, a Kali tile on home opens the shell in the Terminal.
+Terminal. Root is the user's alone (`isolation.md`). Install gets
+`gh0st-kali` first, which puts a Kali tile on home. It opens the shell in
+the Terminal, or says to install Kali if the download hasn't finished.
 
 The rootfs is `kali-linux-core`: a shell, apt, tcpdump and netcat, about
 65 MB to download and 230 MB unpacked. Tools come from Kali's apt,
@@ -40,7 +41,8 @@ into `/var/lib/gh0st/kali`. Inside:
 
 It runs as root with every capability, as Kali's tools expect. The
 mounts exist only inside the session, so the host never holds one into
-the rootfs. The session ends when its command does, and every process in
+the rootfs. The host's unmounts reach in: a drive ejected in Files is
+let go by the session too. The session ends when its command does, and every process in
 it goes too. Closing the Terminal ends it. The Terminal keeps running
 behind other apps (`X-Gh0st-Background`), so a scan goes on while
 another app is in front.
@@ -87,6 +89,9 @@ The tool sees Kali's rootfs read-only, and one writable folder: its
 app's `~/.local/share/net-tools/<stem>` (`<stem>` is the name of the
 app's `.desktop` file), mounted as `/data`. It starts
 there, so captures land there, and the app reads them from that path.
+Its `/tmp` holds 64 MiB: tmpfs is RAM, and the tool runs outside its
+app's cgroup. `TMPDIR` is `/data`, so what a tool spools, as a live
+`tshark` does, goes to the card instead.
 Its arguments pass through as given. The full list of what it sees is in
 `isolation.md` (Root).
 
@@ -105,17 +110,21 @@ tool starts, the helper:
    monitor, up.
 
 The helper writes each step to `/run/gh0st-nettools/<pid>` before it
-makes it. When the tool ends, it undoes them in reverse order: the
-interface back to managed mode and its link up if it was, the radio
-blocked again, and NetworkManager managing it again. If the helper dies, its file stays,
-and the next helper to start, or the socket unit's stop, undoes it.
+makes it, and the interface's link flags. When the tool ends, it undoes
+them in reverse order: the interface back to managed mode, its flags as
+they were (airodump-ng leaves an adapter promiscuous), the radio blocked
+again, and NetworkManager managing it again. If the helper dies, its
+file stays, and the next helper to start, or the socket unit's stop,
+undoes it.
 
 ### Seeing it
 
 The top bar shows a crosshair while any tool runs: on home, the lock and
 the switcher, and over SDK apps. The switcher names the tool after its
 app, as in "Scanner · nmap". Closing the page or the app hangs up the
-socket, and the helper kills the tool and puts the interface back.
+socket. The helper then asks the tool to stop with SIGTERM, so it saves
+its capture, and kills it if it is still running 2 s later. Then the
+interface goes back.
 
 The tool isn't in its app's cgroup, so pausing the app doesn't pause it.
 Its output still goes through the app, though, and a paused app reads
@@ -143,7 +152,8 @@ from Kali's archive instead:
    Latest.
 3. `os/kali/rootfs` names it: URL, SHA-256, sizes. The `gh0st-kali` deb
    carries that file, and apt checks the deb against our repo key.
-4. `gh0st kali install` gets `gh0st-kali` first, downloads over HTTPS only,
+4. `gh0st kali install` gets `gh0st-kali` first if it isn't installed,
+   downloads over HTTPS only,
    and unpacks nothing whose SHA-256 differs.
 
 After install, Kali updates from Kali, with Kali's keyring, only when the
@@ -160,17 +170,26 @@ packages: a new rootfs is for new installs.
 
 ## Remove
 
-`gh0st kali remove` refuses while a session runs (a lock in
-`/run/gh0st-kali`) and while anything is mounted under the rootfs. It then
-deletes `/var/lib/gh0st/kali`, a fixed path, on its own filesystem only,
-and purges `gh0st-kali`.
+`gh0st kali remove` refuses while a session or a Network tool runs (a
+lock in `/run/gh0st-kali`, root's alone), while anything is mounted under
+the rootfs, and when it can't read the mount table. It then moves
+`/var/lib/gh0st/kali`, a fixed path, aside to `kali.new` and deletes it
+there, on its own filesystem only, and purges `gh0st-kali`. A remove cut
+short leaves no rootfs that counts as installed, and the next install or
+remove clears what is left.
+
+Install and remove hold the same lock alone; update is a session. A
+session opened during an install waits for it, saying so; a Network tool
+is refused with "Kali is busy". Install syncs the unpacked rootfs to the card before it moves it
+into place, so a power cut never leaves one of empty files.
 
 ## Tests
 
 - `crates/gh0st/src/kali`: the mount plan keeps every mount inside the
   rootfs and every host file read-only but the home; the manifest refuses
-  a non-HTTPS URL, a bad hash, date or size; remove waits for the session
-  lock; a tree goes only when nothing is mounted under it.
+  a non-HTTPS URL, a bad hash, date or size; remove refuses while a session
+  holds the lock, which is root's alone; a tree goes only when nothing is
+  mounted under it; a tool's tmpfs has a cap.
 - By hand in the build container, as root, with `GH0ST_KALI_TARBALL`
   pointing install at a local tarball: install, a session (PID 1 of its
   own, the home, the resolver, exit codes), no host mount left, remove
@@ -181,13 +200,15 @@ and purges `gh0st-kali`.
   and a broken stream is refused. `helper.rs`: the grant takes the
   password.
 - `crates/gh0st-app/tests/net_tool.rs`: the password asked once, a wrong
-  one asked again, a cancel, an interface, each refusal's code, against
+  one asked again, a cancel, an interface, each refusal's code, a
+  malformed request said and not sent, the password asked again after a
+  page over it closes, against
   `testing::FakeNetTools`. The tour in `crates/gh0st-app-c` runs a tool in
   C, C++ and Python.
 - By hand in the build container, as root: a fake app's cgroup, the
   refusals, an `nmap -sS`, the tool's caps (`0x3000` in every set,
   `NoNewPrivs` 1, UID 1000), `/etc/shadow` refused, `/etc` read-only,
-  `/data` writable, a hang-up kills the tool, no job or mount left.
+  `/data` writable, a hang-up stops the tool, no job or mount left.
 - On the device: install over Wi-Fi, the tile, `nmap -sS`, monitor mode on
   a USB adapter, a scan behind another app and through dark and lock, idle
   unchanged with Kali installed, nothing left after remove. Network tools:

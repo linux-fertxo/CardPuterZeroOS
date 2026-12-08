@@ -202,6 +202,41 @@ impl Request {
         out
     }
 
+    /// Why [`decode`](Request::decode) would refuse it, in words a person
+    /// reads. The helper only hangs up on such a request, so the app
+    /// checks first and says why.
+    pub fn check(&self) -> Result<(), String> {
+        let Some(tool) = self.argv.first() else {
+            return Err("No tool named".into());
+        };
+        if !is_tool_name(tool) {
+            return Err(format!("\"{tool}\" isn't a tool name"));
+        }
+        if self.argv.len() > MAX_ARGS {
+            return Err(format!("More than {MAX_ARGS} arguments"));
+        }
+        if let Some(a) = self
+            .argv
+            .iter()
+            .find(|a| a.len() > MAX_ARG || a.contains('\0'))
+        {
+            return Err(match a.contains('\0') {
+                true => "An argument holds a NUL byte".into(),
+                false => format!("An argument is longer than {MAX_ARG} bytes"),
+            });
+        }
+        // Empty encodes as none, which the helper takes.
+        match self.iface.as_deref().filter(|i| !i.is_empty()) {
+            Some(i) if !is_iface(i) => return Err(format!("\"{i}\" isn't an interface name")),
+            None if self.monitor => return Err("Monitor mode needs an interface".into()),
+            _ => {}
+        }
+        if self.password.len() > MAX_ARG || self.encode().len() > MAX_REQUEST {
+            return Err("The request is too long".into());
+        }
+        Ok(())
+    }
+
     /// A whole request, or `Ok(None)` while it is still coming. Anything
     /// malformed or too big is an error: the helper hangs up.
     pub fn decode(b: &[u8]) -> Result<Option<Request>, Broken> {
@@ -493,6 +528,50 @@ mod tests {
             got.extend(d.push(std::slice::from_ref(b)).unwrap());
         }
         assert_eq!(got, frames);
+    }
+
+    #[test]
+    fn check_refuses_what_decode_would() {
+        let ok = Request {
+            password: b"pw".to_vec(),
+            iface: Some("wlan1".into()),
+            monitor: true,
+            argv: vec!["airodump-ng".into(), "wlan1".into()],
+        };
+        assert_eq!(ok.check(), Ok(()));
+        let long = "x".repeat(MAX_ARG + 1);
+        let many = vec!["a".to_string(); MAX_ARGS + 1];
+        let big = vec!["a".repeat(MAX_ARG); 20];
+        let bad: [fn(&mut Request); 9] = [
+            |r| r.argv.clear(),
+            |r| r.argv[0] = "/bin/sh".into(),
+            |r| r.argv[0] = String::new(),
+            |r| r.argv.push("a\0b".into()),
+            |r| r.iface = Some("wlan/1".into()),
+            |r| r.iface = Some(String::new()),
+            |r| r.iface = None,
+            |r| r.password = vec![b'p'; MAX_ARG + 1],
+            |r| r.argv[1] = "x".repeat(MAX_ARG + 1),
+        ];
+        for (n, f) in bad.iter().enumerate() {
+            let mut r = ok.clone();
+            f(&mut r);
+            assert!(r.check().is_err(), "{n}");
+            assert!(Request::decode(&r.encode()).is_err(), "{n}");
+        }
+        // An empty interface is none, to both.
+        let mut none = ok.clone();
+        none.iface = Some(String::new());
+        none.monitor = false;
+        assert_eq!(none.check(), Ok(()));
+        assert!(Request::decode(&none.encode()).is_ok_and(|r| r.is_some()));
+        for argv in [many, big, vec!["nmap".into(), long]] {
+            let mut r = ok.clone();
+            r.argv = argv;
+            r.argv[0] = "nmap".into();
+            assert!(r.check().is_err());
+            assert!(Request::decode(&r.encode()).is_err());
+        }
     }
 
     #[test]

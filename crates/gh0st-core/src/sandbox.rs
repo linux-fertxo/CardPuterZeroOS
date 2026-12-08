@@ -574,6 +574,11 @@ fn runtime(a: &mut Args, host: &Host, grants: Grants) {
 
 fn home(a: &mut Args, host: &Host, stem: &str, notify: &Path) {
     let h = &host.home;
+    // First, so the mounts below land on them.
+    for p in parents(host, notify) {
+        let p = h.join(p);
+        a.pair("--bind-try", &p, &p);
+    }
     for name in LOCKED_TOP {
         if host.home_entries.iter().any(|e| e == name) {
             a.pair("--ro-bind", h.join(name), h.join(name));
@@ -602,6 +607,27 @@ fn home(a: &mut Args, host: &Host, stem: &str, notify: &Path) {
     if host.home_entries.iter().any(|e| e == ".bash_history") {
         a.pair("--ro-bind", "/dev/null", h.join(".bash_history"));
     }
+}
+
+/// The folders above what a sandbox mounts in home, relative to it, each
+/// before its own: `.config` for `.config/systemd`. Home is writable, and
+/// a mount stays on its folder when a parent is renamed, so an app could
+/// move `.config` aside and make a `.config/systemd` of its own. Bound
+/// onto itself, a parent is a mount point, which no rename moves.
+fn parents(host: &Host, notify: &Path) -> std::collections::BTreeSet<PathBuf> {
+    let mut mounted: Vec<PathBuf> = LOCKED_DIRS.iter().map(PathBuf::from).collect();
+    mounted.extend(host.ours.iter().cloned());
+    mounted.push(crate::nettools::DATA.into());
+    if let Ok(n) = notify.strip_prefix(&host.home) {
+        mounted.push(n.to_path_buf());
+    }
+    // Ordered by component, so a folder sorts before what is in it.
+    mounted
+        .iter()
+        .flat_map(|m| m.ancestors().skip(1))
+        .filter(|p| !p.as_os_str().is_empty() && !mounted.iter().any(|m| m == p))
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 /// Network tools' folders: another app's tool could load what this one
@@ -1043,6 +1069,42 @@ mod tests {
         host.nettools = false;
         let v = argv(&host, Grants::default(), "zsynth", Path::new("/n"), &[]).unwrap();
         assert!(!v.iter().any(|s| s == crate::nettools::SOCKET));
+    }
+
+    #[test]
+    fn a_locked_folders_parents_are_mount_points_before_it() {
+        let v = run(Grants::default());
+        let at = |want: &[&str]| v.windows(want.len()).position(|w| w == want);
+        let bound = |p: &str| {
+            let p = format!("/home/u/{p}");
+            at(&["--bind-try", &p, &p])
+        };
+        for p in [
+            ".config",
+            ".local",
+            ".local/share",
+            ".local/state",
+            ".cache",
+        ] {
+            assert!(bound(p).is_some(), "{p}");
+        }
+        assert!(bound(".config") < at(&["--ro-bind-try", "/home/u/.config/systemd"]));
+        assert!(bound(".local") < bound(".local/share"));
+        let data = format!("/home/u/{}", crate::nettools::DATA);
+        assert!(bound(".local/share") < at(&["--tmpfs", &data]));
+        let notify = "/home/u/.local/state/gh0st/notify";
+        assert!(
+            bound(".local/state")
+                < at(&[
+                    "--bind-try",
+                    "/home/u/.local/state/gh0st/notify/zsynth",
+                    notify
+                ])
+        );
+        // Home itself, and what is mounted anyway, are not bound again.
+        assert!(!has(&v, &["--bind-try", "/home/u", "/home/u"]));
+        assert!(bound(".local/state/gh0st").is_none());
+        assert!(bound(".config/systemd").is_none());
     }
 
     #[test]

@@ -182,4 +182,73 @@ fn refusals_are_a_line_and_their_code() {
     d.jobs(2000);
     assert_eq!(log.borrow().len(), 2);
     assert_eq!(log.borrow()[1], JobEvent::Done(Some(213)));
+
+    // Malformed: said, not sent.
+    let f = fake();
+    let (page, log) = scan("/bin/sh");
+    let mut d = Driver::new(page);
+    d.net_tools(&f);
+    d.keys("enter");
+    d.jobs(2000);
+    assert_eq!(
+        *log.borrow(),
+        [
+            JobEvent::Line("\"/bin/sh\" isn't a tool name".into()),
+            JobEvent::Done(Some(215)),
+        ]
+    );
+    assert!(f.calls().is_empty());
+}
+
+/// Starts a scan, then covers itself with a page that closes on a timer.
+struct ScanThenCover(Scan);
+
+struct Closes;
+
+impl Page for Closes {
+    fn title(&self) -> &str {
+        "Closes"
+    }
+    fn draw(&self, _: &mut Ui) {}
+    fn start(&mut self, cx: &mut Cx) {
+        cx.after(500);
+    }
+    fn timer(&mut self, _: Timer, cx: &mut Cx) {
+        cx.back();
+    }
+}
+
+impl Page for ScanThenCover {
+    fn title(&self) -> &str {
+        "Scan"
+    }
+    fn draw(&self, _: &mut Ui) {}
+    fn key(&mut self, key: Key, cx: &mut Cx) {
+        if key == Key::Enter {
+            cx.net_tool(&[self.0.tool, "-sn", "10.0.0.0/24"]);
+            cx.push(Closes);
+        }
+    }
+    fn job(&mut self, j: Job, event: JobEvent, cx: &mut Cx) {
+        self.0.job(j, event, cx);
+    }
+}
+
+#[test]
+fn a_page_closing_under_the_password_asks_again() {
+    let f = fake();
+    let (scan, log) = scan("nmap");
+    let mut d = Driver::new(ScanThenCover(scan));
+    d.net_tools(&f);
+    d.keys("enter");
+    d.jobs(2000);
+    assert_eq!(d.depth(), 2);
+    assert!(d.dialog().is_some());
+    // The cover closes itself, and the dialog with it.
+    d.wait(1000);
+    assert_eq!(d.depth(), 1);
+    assert!(d.dialog().is_some());
+    d.keys("type 1234\nenter");
+    d.jobs(2000);
+    assert_eq!(log.borrow().last(), Some(&JobEvent::Done(Some(0))));
 }

@@ -2342,7 +2342,8 @@ impl Shell {
                 self.dirty = true;
             }
             if apps_changed {
-                // gh0st-kali brings the tools' folder with its tile.
+                // A shell older than the tools' folder: the upgrade that
+                // makes it brings new apps too.
                 self.watch_tools();
                 // Apps change in bursts while the Store installs; settle first.
                 self.rescan_at = Some(now + RESCAN_DEBOUNCE_MS);

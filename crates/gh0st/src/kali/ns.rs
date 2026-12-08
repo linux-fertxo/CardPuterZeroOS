@@ -18,10 +18,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mount {
     /// The host tree at `src`, with everything mounted under it.
-    Rbind {
-        src: PathBuf,
-        dst: PathBuf,
-    },
+    Rbind { src: PathBuf, dst: PathBuf },
     /// One host path, file or folder.
     Bind {
         src: PathBuf,
@@ -29,14 +26,18 @@ pub enum Mount {
         read_only: bool,
     },
     /// A fresh `/proc` for the new PID namespace.
-    Proc {
-        dst: PathBuf,
-    },
+    Proc { dst: PathBuf },
     Tmpfs {
         dst: PathBuf,
         mode: u32,
+        /// A cap in MiB. tmpfs is RAM the OOM killer can't take back, and
+        /// a tool's sits outside its app's cgroup.
+        size_mb: Option<u32>,
     },
 }
+
+/// A Network tool's `/tmp`, in MiB.
+pub const TOOL_TMP_MB: u32 = 64;
 
 /// What a session sees of the host.
 pub struct Plan {
@@ -72,10 +73,12 @@ pub fn plan(root: &Path, home: Option<&Path>, resolv: Option<&Path>) -> Plan {
         Mount::Tmpfs {
             dst: at("/tmp"),
             mode: 0o1777,
+            size_mb: None,
         },
         Mount::Tmpfs {
             dst: at("/run"),
             mode: 0o755,
+            size_mb: None,
         },
     ];
     if let Some(r) = resolv {
@@ -126,6 +129,7 @@ pub fn tool_plan(
         Mount::Tmpfs {
             dst: at("/dev"),
             mode: 0o755,
+            size_mb: Some(1),
         },
     ];
     for (node, writable) in devices {
@@ -135,13 +139,16 @@ pub fn tool_plan(
             read_only: !writable,
         });
     }
+    // Captures go to /data, on the card.
     m.push(Mount::Tmpfs {
         dst: at("/tmp"),
         mode: 0o1777,
+        size_mb: Some(TOOL_TMP_MB),
     });
     m.push(Mount::Tmpfs {
         dst: at("/run"),
         mode: 0o755,
+        size_mb: Some(4),
     });
     if let Some(r) = resolv {
         m.push(Mount::Bind {
@@ -249,9 +256,12 @@ fn apply(m: &Mount) -> io::Result<()> {
             let f = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
             mount_raw(Some(Path::new("proc")), dst, Some("proc"), f, None)
         }
-        Mount::Tmpfs { dst, mode } => {
+        Mount::Tmpfs { dst, mode, size_mb } => {
             target(None, dst)?;
-            let data = format!("mode={mode:o}");
+            let mut data = format!("mode={mode:o}");
+            if let Some(mb) = size_mb {
+                data += &format!(",size={mb}m");
+            }
             let f = libc::MS_NOSUID | libc::MS_NODEV;
             mount_raw(Some(Path::new("tmpfs")), dst, Some("tmpfs"), f, Some(&data))
         }
@@ -259,14 +269,16 @@ fn apply(m: &Mount) -> io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-/// Run in the session's PID 1, before the shell: private propagation, so
-/// nothing leaks back to the host, the mounts, the name, then chroot.
+/// Run in the session's PID 1, before the shell: slave propagation, so
+/// nothing leaks back to the host while the host's unmounts still reach
+/// in (a drive ejected in Files is let go), the mounts, the name, then
+/// chroot.
 pub fn enter(plan: &Plan, cwd: &Path) -> io::Result<()> {
     mount_raw(
         None,
         Path::new("/"),
         None,
-        libc::MS_REC | libc::MS_PRIVATE,
+        libc::MS_REC | libc::MS_SLAVE,
         None,
     )?;
     if plan.seal {
@@ -435,6 +447,14 @@ mod tests {
             })
             .collect();
         assert_eq!(writable, ["/k/dev/null", "/k/dev/net/tun", "/k/data"]);
+        // Every tmpfs has a cap: the tool sits outside its app's cgroup.
+        let tmpfs = p.mounts.iter().filter_map(|m| match m {
+            Mount::Tmpfs { size_mb, .. } => Some(*size_mb),
+            _ => None,
+        });
+        assert!(tmpfs.clone().count() == 3 && tmpfs.clone().all(|s| s.is_some()));
+        assert!(p.mounts.iter().any(|m| matches!(m,
+            Mount::Tmpfs { dst, size_mb: Some(TOOL_TMP_MB), .. } if dst == Path::new("/k/tmp"))));
         // No host /dev, home or /lib/modules.
         assert!(!p.mounts.iter().any(|m| matches!(m, Mount::Rbind { .. })));
         // The device nodes go on the fresh /dev, after it.

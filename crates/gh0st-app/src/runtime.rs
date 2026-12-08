@@ -861,6 +861,9 @@ impl Runtime {
         // Heard by the parent's uncovered, and by no page after it.
         self.s.done = false;
         self.dirty = true;
+        // The password dialog went with the page; a lower page's tool
+        // still waits on it.
+        self.ask_for_tools();
         true
     }
 
@@ -1782,10 +1785,12 @@ impl Runtime {
     /// wish for the password joins the dialog.
     fn tool_news(&mut self, id: u64, got: Vec<crate::nettool::Got>, now: u64) {
         use crate::nettool::Got;
-        let Some(owner) = self.tools.iter().find(|t| t.id == id).map(|t| t.owner) else {
-            return;
-        };
         for g in got {
+            // Looked up each time: a line may close its page, and a page
+            // pushed in its place must not hear the rest.
+            let Some(owner) = self.tools.iter().find(|t| t.id == id).map(|t| t.owner) else {
+                break;
+            };
             match g {
                 Got::Line(l) => {
                     self.call(owner, now, |p, cx| p.job(Job(id), JobEvent::Line(l), cx))

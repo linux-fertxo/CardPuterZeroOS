@@ -21,6 +21,8 @@ const USER_UID: u32 = 1000;
 const SO_PEERPIDFD: libc::c_int = 77;
 /// The whole request must arrive within this.
 const REQUEST_MS: u64 = 10_000;
+/// A tool asked to stop gets this long to save what it holds, then dies.
+const STOP_MS: u64 = 2_000;
 /// Host nodes a tool gets, and whether it may write them.
 const DEVICES: [(&str, bool); 6] = [
     ("/dev/null", true),
@@ -160,7 +162,7 @@ pub fn serve() -> i32 {
     };
     let p = Paths::new();
     // Taken before the rootfs is checked: a remove holds it exclusive.
-    let Ok(Some(_held)) = super::lock(&p, false) else {
+    let Ok(Some(_held)) = super::lock(&p, super::Hold::Shared) else {
         gh0st_core::password::wipe(&mut req.password);
         return refuse(Refusal::Failed("Kali is busy".into()));
     };
@@ -331,14 +333,18 @@ fn spawn_and_relay(
     }
     if child == 0 {
         drop(rd);
-        // SAFETY: dup2 onto stdout and stderr, both ours after fork.
+        // SAFETY: dup2 onto stdout and stderr, both ours after fork; a
+        // group of our own, so a stop reaches the tool and what it forks.
         unsafe {
             libc::dup2(wr.as_raw_fd(), 1);
             libc::dup2(wr.as_raw_fd(), 2);
+            libc::setpgid(0, 0);
         }
         ns::die_with_parent();
         std::process::exit(tool_session(&view, &path, &argv, last));
     }
+    // SAFETY: as in the child; whichever runs first makes the group.
+    unsafe { libc::setpgid(child, child) };
     drop(wr);
     relay(rd, child, caller)
 }
@@ -355,6 +361,16 @@ struct View {
 /// the tool as the device user with the two caps.
 #[cfg(target_os = "linux")]
 fn tool_session(view: &View, path: &str, argv: &[String], last: u32) -> i32 {
+    // A stop is for the tool: this process and PID 1 outlive it to reap
+    // it. A handler, unlike SIG_IGN, ends at the tool's exec.
+    extern "C" fn ignore(_: libc::c_int) {}
+    // SAFETY: a zeroed sigaction with a handler that does nothing.
+    unsafe {
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = ignore as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        sa.sa_flags = libc::SA_RESTART;
+        libc::sigaction(libc::SIGTERM, &sa, std::ptr::null_mut());
+    }
     if let Err(e) = ns::unshare() {
         eprintln!("net-tool: namespaces: {e}");
         return 1;
@@ -392,6 +408,9 @@ fn exec_tool(path: &str, argv: &[String], last: u32) -> i32 {
         .env_clear()
         // Not /data: what a tool loads from HOME stays out of reach.
         .env("HOME", "/tmp")
+        // A live tshark spools its capture here: on the card, not in the
+        // capped /tmp, which is RAM.
+        .env("TMPDIR", "/data")
         .env("USER", "kali")
         .env("LANG", "C.UTF-8")
         .env("TERM", "dumb")
@@ -462,8 +481,7 @@ fn relay(rd: OwnedFd, child: libc::pid_t, caller: RawFd) -> std::io::Result<i32>
         let gone = p[1].revents & (libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR) != 0
             || p[2].revents != 0;
         if gone {
-            // SAFETY: kill our own child; its PID 1 dies after it.
-            unsafe { libc::kill(child, libc::SIGKILL) };
+            stop(&rd, child, &mut buf);
             open = false;
             continue;
         }
@@ -473,13 +491,49 @@ fn relay(rd: OwnedFd, child: libc::pid_t, caller: RawFd) -> std::io::Result<i32>
             if r <= 0 {
                 open = false;
             } else if !send(&Frame::Output(buf[..r as usize].to_vec())) {
-                // SAFETY: as above.
-                unsafe { libc::kill(child, libc::SIGKILL) };
+                stop(&rd, child, &mut buf);
                 open = false;
             }
         }
     }
     Ok(super::wait(child))
+}
+
+/// Asks the tool to stop, so it saves its capture, and kills its whole
+/// group if it is still there after [`STOP_MS`].
+/// Its output is read and dropped meanwhile: a full pipe would hold it.
+#[cfg(target_os = "linux")]
+fn stop(rd: &OwnedFd, child: libc::pid_t, buf: &mut [u8]) {
+    // SAFETY: signals to our own child's group.
+    unsafe { libc::kill(-child, libc::SIGTERM) };
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(STOP_MS);
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        let mut p = libc::pollfd {
+            fd: rd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd.
+        let n = unsafe { libc::poll(&mut p, 1, left.as_millis() as libc::c_int) };
+        if n < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        if n <= 0 {
+            break;
+        }
+        // SAFETY: reads into a live buffer.
+        let r = unsafe { libc::read(rd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+        if r <= 0 {
+            // Every end of the pipe is shut: the tool is gone.
+            return;
+        }
+    }
+    // SAFETY: as above. PID 1 among them takes its namespace down too.
+    unsafe { libc::kill(-child, libc::SIGKILL) };
 }
 
 #[cfg(not(target_os = "linux"))]

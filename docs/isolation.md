@@ -142,9 +142,11 @@ How (`kali.md`, Network tools):
   cut to them, `SECBIT_NOROOT` and `SECBIT_NO_SETUID_FIXUP` locked, and
   `no_new_privs`. It sees the rootfs read-only and `nosuid`, so file
   caps on Kali's binaries do nothing. It has a `/dev` of its own with
-  `null`, `zero`, `random`, `urandom`, `net/tun` and `rfkill`
-  (read-only), a read-only `/sys` and `/proc/sys`, tmpfs on `/tmp` and
-  `/run`, the host's resolver, and one writable folder: its app's
+  `null`, `zero`, `random`, `urandom`, `net/tun` and `rfkill` (on a
+  read-only mount, which doesn't stop a write to a device node: the
+  node's owner and mode decide), a read-only `/sys` and `/proc/sys`,
+  tmpfs on `/tmp` (64 MiB) and `/run` (4 MiB), the host's resolver, and
+  one writable folder: its app's
   `~/.local/share/net-tools/<stem>`, at `/data`. It gets new mount, PID,
   IPC and UTS namespaces, and keeps the host's network.
 - A sandbox shows an app only its own `net-tools` folder, and only with
@@ -170,6 +172,16 @@ could make it first, so the shell makes these at start where missing:
   `~/.local/share`, `~/.local/state` and `~/.local/lib`.
 - Our apps' data and cache folders, `gh0st-<app>`. A sandboxed app writes
   only its own.
+
+A lock is a mount over the path, and a mount stays on its folder when a
+parent is renamed. So each folder between home and a locked path,
+`~/.config`, `~/.local`, `~/.local/share`, `~/.local/state` and
+`~/.cache`, is bound onto itself too. A mount point can't be renamed, so
+an app can't move one aside and make its own in its place. The cost: in
+a sandbox, a rename from one of them to another, or to the rest of home,
+fails with `EXDEV`, as across drives. `mv` and most file managers copy
+instead, but GLib's Trash refuses, so a sandboxed GTK app can't trash a
+file from `~/Documents`.
 
 ## Identity
 
@@ -278,8 +290,8 @@ needs the `gh0st-base` of its own build.
   gates it, and outside a sandbox is the user anyway.
 - `CAP_NET_ADMIN` reconfigures the whole network: addresses, routes, the
   firewall, any interface. A granted tool can cut Wi-Fi or reroute
-  traffic until the next reconnect. The helper puts back only what it
-  changed itself.
+  traffic. The helper puts back only what it changed itself: routes,
+  addresses or firewall rules a tool sets can last until a restart.
 - An app that asks for root fails, in a sandbox or out. If it quits
   within 5 s, the shell points at Settings > Apps, where Isolation off
   gives it the user's whole home but still not root.

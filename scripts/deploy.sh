@@ -122,6 +122,7 @@ scp -q "$root/packaging/polkit/50-gh0st.rules" "$root/packaging/polkit/org.gh0st
 scp -q -r "$root/packaging/systemd/update" "$host:/tmp/gh0st-update-units"
 scp -q -r "$root/packaging/systemd/store" "$host:/tmp/gh0st-store-units"
 scp -q "$root/packaging/systemd/keyring/gh0st-keyring.tmpfiles" "$host:/tmp/"
+scp -q "$root/packaging/systemd/nettools/gh0st-nettools.tmpfiles" "$host:/tmp/"
 scp -q -r "$root/packaging/palettes" "$host:/tmp/gh0st-palettes"
 # A paused app's null sink must never take a new stream (gh0st audio).
 scp -q "$root/os/packages/gh0st-base/root/usr/share/wireplumber/wireplumber.conf.d/50-gh0st-streams.conf" \
@@ -153,6 +154,9 @@ remote 'set -e
     # The keyring vault folder, outside the home folder.
     sudo install -m 644 /tmp/gh0st-keyring.tmpfiles /usr/lib/tmpfiles.d/gh0st-keyring.conf
     sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/gh0st-keyring.conf
+    # Running Network tools, for the top bar: there before the shell starts.
+    sudo install -m 644 /tmp/gh0st-nettools.tmpfiles /usr/lib/tmpfiles.d/gh0st-nettools.conf
+    sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/gh0st-nettools.conf
     # pkexec runs the helper by this path; a hard link, so it is the same
     # root-owned binary and not a symlink pkexec would refuse.
     sudo install -d /usr/libexec

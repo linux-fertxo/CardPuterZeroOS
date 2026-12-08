@@ -64,6 +64,10 @@ device.
 9. **Write only in your home folder.** Use `~/.local/share/<app>` for
    data and `~/.config/<app>` for settings. The working directory is
    `/usr/share/APPLaunch`, which you can't write: use absolute paths.
+   In the sandbox, `~/.config`, `~/.local/share`, `~/.local/state` and
+   `~/.cache` are mounts of their own: a rename between them, or to the
+   rest of home, fails with `EXDEV`. Write a temp file beside its target,
+   or copy and delete.
 10. **Keep install scripts small.** Your `postinst` runs as root on the
     user's device. No swap files, no `fstab` edits, no `pip install`, no
     downloads, no masking other services, no edits to files you don't own.

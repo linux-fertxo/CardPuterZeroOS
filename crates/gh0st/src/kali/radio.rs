@@ -10,6 +10,13 @@ use std::path::{Path, PathBuf};
 /// rfkill.
 pub type Run<'a> = &'a dyn Fn(&str, &[&str]) -> Result<String, String>;
 
+// Linux's link flags, as sysfs gives them.
+const IFF_UP: u32 = 0x1;
+const IFF_NOTRAILERS: u32 = 0x20;
+const IFF_PROMISC: u32 = 0x100;
+const IFF_ALLMULTI: u32 = 0x200;
+const IFF_MULTICAST: u32 = 0x1000;
+
 pub fn run_real(prog: &str, args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new(prog)
         .args(args)
@@ -38,8 +45,9 @@ pub struct Undo {
     pub was_managed: bool,
     /// It was set to monitor mode.
     pub monitor: bool,
-    /// Its link was up before monitor mode took it down.
-    pub was_up: bool,
+    /// Its link flags before. A tool may change them: airodump-ng
+    /// leaves an adapter promiscuous.
+    pub flags: Option<u32>,
 }
 
 impl Undo {
@@ -54,8 +62,8 @@ impl Undo {
         if self.monitor {
             s += "monitor\n";
         }
-        if self.was_up {
-            s += "up\n";
+        if let Some(f) = self.flags {
+            s += &format!("flags {f:#x}\n");
         }
         s
     }
@@ -69,7 +77,7 @@ impl Undo {
                 "unblocked" => u.unblocked = Some(v.parse().ok()?),
                 "managed" => u.was_managed = true,
                 "monitor" => u.monitor = true,
-                "up" => u.was_up = true,
+                "flags" => u.flags = Some(hex(v)?),
                 // The mark's lines share the file.
                 "app" | "tool" => {}
                 _ => return None,
@@ -88,11 +96,14 @@ pub fn rfkill_of(sys: &Path, iface: &str) -> Option<u32> {
         .find_map(|e| e.file_name().to_str()?.strip_prefix("rfkill")?.parse().ok())
 }
 
-fn link_up(sys: &Path, iface: &str) -> bool {
+fn hex(v: &str) -> Option<u32> {
+    u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()
+}
+
+fn link_flags(sys: &Path, iface: &str) -> Option<u32> {
     std::fs::read_to_string(sys.join("class/net").join(iface).join("flags"))
         .ok()
-        .and_then(|f| u32::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
-        .is_some_and(|f| f & libc::IFF_UP as u32 != 0)
+        .and_then(|f| hex(&f))
 }
 
 /// Another live job holds `iface`. Stale jobs are gone by now: the helper
@@ -162,19 +173,18 @@ pub fn prepare(
     if held_elsewhere(job, iface) {
         return (u, Err(Refusal::Busy(iface.into())));
     }
-    match nm_state(run, iface) {
-        Ok((_, true)) => return (u, Err(Refusal::Busy(iface.into()))),
-        Ok((managed, false)) => {
-            if managed {
-                u.was_managed = true;
-                save(&u);
-                if let Err(e) = run("nmcli", &["device", "set", iface, "managed", "no"]) {
-                    return (u, Err(Refusal::Failed(e)));
-                }
-            }
+    // An error is no NetworkManager: nothing to take it from.
+    let nm = nm_state(run, iface);
+    if let Ok((_, true)) = nm {
+        return (u, Err(Refusal::Busy(iface.into())));
+    }
+    u.flags = link_flags(sys, iface);
+    if let Ok((true, _)) = nm {
+        u.was_managed = true;
+        save(&u);
+        if let Err(e) = run("nmcli", &["device", "set", iface, "managed", "no"]) {
+            return (u, Err(Refusal::Failed(e)));
         }
-        // No NetworkManager: nothing to take it from.
-        Err(_) => {}
     }
     if let Some(idx) = rfkill_of(sys, iface)
         && soft_blocked(sys, idx)
@@ -187,7 +197,6 @@ pub fn prepare(
     }
     if monitor {
         u.monitor = true;
-        u.was_up = link_up(sys, iface);
         save(&u);
         let steps: [&[&str]; 3] = [
             &["link", "set", iface, "down"],
@@ -211,9 +220,28 @@ pub fn undo(run: Run, u: &Undo) {
     if u.monitor {
         let _ = run("ip", &["link", "set", i, "down"]);
         let _ = run("iw", &["dev", i, "set", "type", "managed"]);
-        if u.was_up {
-            let _ = run("ip", &["link", "set", i, "up"]);
-        }
+    }
+    if let Some(f) = u.flags {
+        let on = |bit| if f & bit != 0 { "on" } else { "off" };
+        let trailers = if f & IFF_NOTRAILERS != 0 { "off" } else { "on" };
+        let link = if f & IFF_UP != 0 { "up" } else { "down" };
+        let _ = run(
+            "ip",
+            &[
+                "link",
+                "set",
+                i,
+                "promisc",
+                on(IFF_PROMISC),
+                "allmulticast",
+                on(IFF_ALLMULTI),
+                "multicast",
+                on(IFF_MULTICAST),
+                "trailers",
+                trailers,
+                link,
+            ],
+        );
     }
     if let Some(idx) = u.unblocked {
         let _ = run("rfkill", &["block", &idx.to_string()]);
@@ -292,7 +320,7 @@ mod tests {
                 unblocked: Some(2),
                 was_managed: true,
                 monitor: true,
-                was_up: true,
+                flags: Some(0x1003),
             }
         );
         let saved = std::fs::read_to_string(&job).unwrap();
@@ -313,7 +341,7 @@ mod tests {
                 "ip link set wlan1 up",
                 "ip link set wlan1 down",
                 "iw dev wlan1 set type managed",
-                "ip link set wlan1 up",
+                "ip link set wlan1 promisc off allmulticast off multicast on trailers on up",
                 "rfkill block 2",
                 "nmcli device set wlan1 managed yes",
             ]

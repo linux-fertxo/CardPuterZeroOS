@@ -771,7 +771,7 @@ impl Settings {
                 let on = !self.app(file).is_some_and(|a| a.isolation.grants.nettools);
                 let stem = file.strip_suffix(".desktop").unwrap_or(file).to_string();
                 let done = if on {
-                    "It may now run network tools, with your password"
+                    "Network tools on, from its next start"
                 } else {
                     "Network tools off"
                 };

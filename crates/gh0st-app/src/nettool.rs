@@ -3,7 +3,7 @@
 //! pipe, and turns frames into [`JobEvent`](crate::JobEvent)s.
 
 use gh0st_core::nettools::{Decoder, Frame, Refusal, Request};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -162,7 +162,8 @@ impl Tool {
 /// there; a refused one is the sandbox's stand-in, put there while the app
 /// lacks the grant.
 fn connect(path: &Path, req: &Request, password: &[u8]) -> Result<UnixStream, Refusal> {
-    let mut s = UnixStream::connect(path).map_err(|e| match e.kind() {
+    req.check().map_err(Refusal::Failed)?;
+    let s = UnixStream::connect(path).map_err(|e| match e.kind() {
         ErrorKind::NotFound => Refusal::NoKali,
         ErrorKind::ConnectionRefused => Refusal::NoGrant,
         _ => Refusal::Failed(format!("Network tools: {e}")),
@@ -171,7 +172,7 @@ fn connect(path: &Path, req: &Request, password: &[u8]) -> Result<UnixStream, Re
     r.password = password.to_vec();
     let mut bytes = r.encode();
     r.password.fill(0);
-    let sent = s.write_all(&bytes);
+    let sent = send_all(&s, &bytes);
     bytes.fill(0);
     sent.map_err(|e| Refusal::Failed(format!("Network tools: {e}")))?;
     s.set_nonblocking(true)
@@ -179,9 +180,32 @@ fn connect(path: &Path, req: &Request, password: &[u8]) -> Result<UnixStream, Re
     Ok(s)
 }
 
+/// Writes all of `b`. Without SIGPIPE: a C or C++ app keeps its default,
+/// which a helper that hung up early would turn into the app's death.
+fn send_all(s: &UnixStream, mut b: &[u8]) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let flags = libc::MSG_NOSIGNAL;
+    #[cfg(not(target_os = "linux"))]
+    let flags = 0;
+    while !b.is_empty() {
+        // SAFETY: sends from a live buffer on our own socket.
+        let n = unsafe { libc::send(s.as_raw_fd(), b.as_ptr().cast(), b.len(), flags) };
+        if n < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        b = &b[n as usize..];
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::os::unix::net::UnixListener;
 
     fn req() -> Request {

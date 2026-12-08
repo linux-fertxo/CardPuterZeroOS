@@ -195,27 +195,58 @@ fn size_text(b: u64) -> String {
     gh0st_core::update::size_text(b)
 }
 
-/// A lock held for as long as a session runs, so remove can tell.
-fn lock(p: &Paths, exclusive: bool) -> Result<Option<std::fs::File>, String> {
+const IN_USE: &str = "Kali is in use: open in a terminal, running a Network tool, or being \
+                      installed or removed. Close it first";
+
+/// How [`lock`] takes it.
+#[derive(Clone, Copy)]
+enum Hold {
+    /// Install and remove: alone, or not at all.
+    Alone,
+    /// A session or a tool, beside others, if nothing holds it alone.
+    Shared,
+    /// As `Shared`, waiting out an install.
+    SharedWait,
+}
+
+/// A lock held for as long as a session runs, so remove can tell. Root's
+/// alone: anyone who could open it could hold it and stall every helper.
+fn lock(p: &Paths, hold: Hold) -> Result<Option<std::fs::File>, String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     if let Some(d) = p.lock.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(d)
+            .map_err(|e| format!("{}: {e}", d.display()))?;
+        // An older helper made it 0755.
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("{}: {e}", d.display()))?;
     }
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&p.lock)
         .map_err(|e| format!("{}: {e}", p.lock.display()))?;
-    let op = if exclusive {
-        libc::LOCK_EX | libc::LOCK_NB
-    } else {
-        libc::LOCK_SH
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("{}: {e}", p.lock.display()))?;
+    let op = match hold {
+        Hold::Alone => libc::LOCK_EX | libc::LOCK_NB,
+        Hold::Shared => libc::LOCK_SH | libc::LOCK_NB,
+        Hold::SharedWait => libc::LOCK_SH,
     };
-    // SAFETY: flock on an fd we own.
-    if unsafe { libc::flock(f.as_raw_fd(), op) } != 0 {
-        return Ok(None);
+    loop {
+        // SAFETY: flock on an fd we own.
+        if unsafe { libc::flock(f.as_raw_fd(), op) } == 0 {
+            return Ok(Some(f));
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return Ok(None);
+        }
     }
-    Ok(Some(f))
 }
 
 // ------------------------------------------------------------ session
@@ -251,7 +282,13 @@ fn home() -> Option<PathBuf> {
 
 fn try_session(p: &Paths, cmd: &[String]) -> Result<i32, String> {
     // Taken first: a remove holds it while the rootfs goes.
-    let _held = lock(p, false)?.ok_or("can't take the session lock")?;
+    let _held = match lock(p, Hold::Shared)? {
+        Some(f) => f,
+        None => {
+            println!("Kali is being installed or removed. Waiting for it to finish...");
+            lock(p, Hold::SharedWait)?.ok_or("can't take the session lock")?
+        }
+    };
     if !p.installed() {
         return Err("Kali isn't installed. Install it: gh0st kali install".into());
     }
@@ -388,7 +425,7 @@ fn manifest(p: &Paths) -> Result<Manifest, String> {
 }
 
 fn install(p: &Paths) -> Result<(), String> {
-    let _held = lock(p, true)?.ok_or("Kali is open in a terminal. Close it first")?;
+    let _held = lock(p, Hold::Alone)?.ok_or(IN_USE)?;
     if p.installed() {
         return Err("Kali is installed already. Update it: gh0st kali update".into());
     }
@@ -440,12 +477,19 @@ fn install(p: &Paths) -> Result<(), String> {
     }
     std::fs::write(p.staging.join("etc/gh0st-rootfs"), format!("{}\n", m.date))
         .map_err(|e| format!("stamp: {e}"))?;
+    // On the card before it counts as installed: a power cut must not
+    // leave a rootfs of empty files that install then calls done.
+    // SAFETY: sync has no failure mode.
+    unsafe { libc::sync() };
     std::fs::rename(&p.staging, &p.root).map_err(|e| format!("{}: {e}", p.root.display()))?;
+    if let Some(parent) = p.root.parent()
+        && let Ok(d) = std::fs::File::open(parent)
+    {
+        let _ = d.sync_all();
+    }
     if p.tarball.is_none() {
         let _ = std::fs::remove_file(&tar);
     }
-    // SAFETY: sync has no failure mode.
-    unsafe { libc::sync() };
     println!("Kali is installed. Open it from home, or type: gh0st kali");
     Ok(())
 }
@@ -509,20 +553,24 @@ fn update(p: &Paths) -> Result<(), String> {
 
 // ------------------------------------------------------------ remove
 
+/// Nothing is mounted under `dir`.
+fn unmounted(dir: &Path) -> Result<(), String> {
+    // Unread, it could hide a bind of home that rm would then follow.
+    let info = std::fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|e| format!("/proc/self/mountinfo: {e}. Nothing was removed"))?;
+    match ns::mounted_under(&info, dir).first() {
+        Some(m) => Err(format!("{} is mounted. Nothing was removed", m.display())),
+        None => Ok(()),
+    }
+}
+
 /// Deletes a tree of ours, on its own filesystem only, and only when
 /// nothing is mounted under it.
 fn remove_tree(dir: &Path) -> Result<(), String> {
     if !dir.exists() {
         return Ok(());
     }
-    let info = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    let held = ns::mounted_under(&info, dir);
-    if !held.is_empty() {
-        return Err(format!(
-            "{} is mounted. Nothing was removed",
-            held[0].display()
-        ));
-    }
+    unmounted(dir)?;
     run(
         "rm",
         &["-rf", "--one-file-system", "--", &dir.to_string_lossy()],
@@ -530,10 +578,16 @@ fn remove_tree(dir: &Path) -> Result<(), String> {
 }
 
 fn remove(p: &Paths) -> Result<(), String> {
-    let _held = lock(p, true)?.ok_or("Kali is open in a terminal. Close it first")?;
+    let _held = lock(p, Hold::Alone)?.ok_or(IN_USE)?;
     println!("Removing Kali...");
     remove_tree(&p.staging)?;
-    remove_tree(&p.root)?;
+    // Moved aside first: a remove cut short leaves no half rootfs that
+    // still counts as installed, and the next install or remove clears it.
+    if p.root.exists() {
+        unmounted(&p.root)?;
+        std::fs::rename(&p.root, &p.staging).map_err(|e| format!("{}: {e}", p.root.display()))?;
+        remove_tree(&p.staging)?;
+    }
     let _ = std::fs::remove_dir_all(&p.cache);
     if Path::new("/var/lib/dpkg/info/gh0st-kali.list").exists() {
         run("apt-get", &["purge", "-y", "-q", "gh0st-kali"])?;
@@ -601,13 +655,21 @@ unpacked 231564091
     fn remove_refuses_while_a_session_holds_the_lock() {
         let d = scratch("lock");
         let p = paths(&d);
-        let session = lock(&p, false).unwrap();
+        let session = lock(&p, Hold::Shared).unwrap();
         assert!(session.is_some());
-        assert!(lock(&p, true).unwrap().is_none());
+        assert!(lock(&p, Hold::Alone).unwrap().is_none());
+        // Others share it; an install held alone refuses them at once.
+        assert!(lock(&p, Hold::Shared).unwrap().is_some());
         drop(session);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&p.lock), 0o600);
+            assert_eq!(mode(p.lock.parent().unwrap()), 0o700);
+        }
         // Another test's child may hold the fd until it execs.
         let free = (0..50).any(|_| {
-            let got = lock(&p, true).unwrap().is_some();
+            let got = lock(&p, Hold::Alone).unwrap().is_some();
             if !got {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
