@@ -719,14 +719,14 @@ package (Sources, below).
 
 ## Camera (`gh0st-camd --probe`)
 
-- IMX219 at `/base/soc/i2c0mux/i2c@1/imx219@10`, libcamera v0.7.2+rpt20260817.
-  Pixel array 3280x2464. Modes: 640x480, 1640x1232, 1920x1080, 3280x2464.
+- IMX219 at `/base/soc/i2c0mux/i2c@1/imx219@10`, libcamera v0.8.0+rpt20261104.
+  Pixel array 3296x2480, of which 3280x2464 at (8, 8) reads out. Modes: 640x480, 1640x1232, 1920x1080, 3280x2464.
 - `Rotation` is 180: the sensor sits upside down, and libcamera flips it.
 - The ISP gives the preview at its own size: 226x170 (stride 480) for
   photos, 302x170 for video. In photo mode it is RGB565, and nothing is
   scaled or converted on the CPU. In video mode it is YUV420 (below).
-- `ScalerCrop` max is 3280x2464 at (0, 0) in the binned mode and
-  1920x1080 at (680, 692) in the 1080p crop.
+- `ScalerCrop` max is 3280x2464 at (8, 8) in the binned mode and
+  1920x1080 at (688, 700) in the 1080p crop.
 - CMA: with libcamera's defaults (four raw buffers) an 8 MP still fails to
   allocate. Two raw buffers drop 1 to 5 frames in 5 s at 1080p30; three
   (`camd/vc4.yaml`) don't. Photos take two (`camd/vc4-photo.yaml`): the

@@ -12,6 +12,9 @@
   skip, with the screen dark too. The lock screen shows what plays;
   Settings > Privacy hides it. Thanks to [@jmas](https://github.com/jmas).
 - 📷 **USB webcams** in Camera. Thanks to [@jmas](https://github.com/jmas).
+- 📸 **libcamera 0.8**, as on M5's firmware, so Store camera apps made
+  for it install. A Store app that still needs libcamera 0.7 keeps the
+  old Camera until you remove it.
 - ✏️ **A caret in every text field.** Fn+Z and Fn+C move it. A long name
   on the selected row slides once to show its end.
 - 🎮 A Bluetooth gamepad with no name shows as a gamepad. Thanks to

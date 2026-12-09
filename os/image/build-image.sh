@@ -145,7 +145,7 @@ build_camd() {
     log "camera helper"
     rm -rf "$sys"
     mkdir -p "$sys"
-    for n in libcamera0.7 libcamera-dev; do
+    for n in libcamera0.8 libcamera-dev; do
         dpkg -x "$(deb_path "$(jq -r --arg n "$n" '.rpt[] | select(.name == $n) | .url' "$LOCK")")" "$sys"
     done
     # From clean: -MP dependency files hide a header that moved.

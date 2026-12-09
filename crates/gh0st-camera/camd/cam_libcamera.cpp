@@ -166,7 +166,12 @@ struct Lc : Backend {
         }
         cam_->requestCompleted.connect(this, &Lc::onDone);
         model_ = cam_->properties().get(properties::Model).value_or("camera");
-        full_ = cam_->properties().get(properties::PixelArraySize).value_or(Size(0, 0));
+        // The readable area: 0.7's PixelArraySize. The whole area has
+        // margins no mode reads (3296x2480 on the IMX219).
+        full_ = cam_->properties()
+                    .get(properties::PixelArrayReadableArea)
+                    .value_or(Rectangle())
+                    .size();
         findModes();
         // A UVC webcam has one stream. The Pi's pipeline has one for each
         // role, and answers generateConfiguration with one configuration
@@ -261,7 +266,7 @@ struct Lc : Backend {
         ControlList cl = controlsFor(c, aspect_);
         if (cam_->controls().count(&controls::FrameDurationLimits))
             cl.set(controls::FrameDurationLimits,
-                   Span<const int64_t, 2>({toCamera(lo), toCamera(hi)}));
+                   {toCamera(lo), toCamera(hi)});
         return startStream(cl);
     }
 
@@ -355,7 +360,7 @@ struct Lc : Backend {
                    controls::draft::NoiseReductionModeHighQuality);
         if (cam_->controls().count(&controls::FrameDurationLimits))
             cl.set(controls::FrameDurationLimits,
-                   Span<const int64_t, 2>({toCamera(STILL_MIN_US), toCamera(STILL_MAX_US)}));
+                   {toCamera(STILL_MIN_US), toCamera(STILL_MAX_US)});
         f = startStream(cl);
         if (f != Fault::None) {
             why = "still start";
@@ -780,7 +785,7 @@ struct Lc : Backend {
         if (info.count(&controls::ExposureValue))
             cl.set(controls::ExposureValue, c.ev);
         if (c.flicker && info.count(&controls::AeFlickerMode)) {
-            cl.set(controls::AeFlickerMode, controls::FlickerManual);
+            cl.set(controls::AeFlickerMode, controls::AeFlickerModeManual);
             // Lights flicker at twice the mains frequency.
             cl.set(controls::AeFlickerPeriod, int32_t(toCamera(c.flicker == 50 ? 10000 : 8333)));
         }
