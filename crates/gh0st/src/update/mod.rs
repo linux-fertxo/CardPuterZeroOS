@@ -323,8 +323,7 @@ fn trusted_uris() -> Vec<String> {
 
 /// Fills `st` from a simulated upgrade, without touching the lists.
 fn list_upgrades(st: &mut State) -> Result<(), (Outcome, String)> {
-    let sim = run(&["apt-get", "-s", "-q", "upgrade", "--with-new-pkgs"])
-        .map_err(|e| (Outcome::Error, e))?;
+    let sim = simulate_upgrade()?;
     let (mut insts, held) = apt::simulate(&sim);
     // What pending migrations would add, listed like any update so the user
     // installs it.
@@ -378,6 +377,62 @@ fn list_upgrades(st: &mut State) -> Result<(), (Outcome, String)> {
     st.grow = grow.max(0) as u64 * 1024;
     list_unused(st);
     Ok(())
+}
+
+/// `apt-get -s upgrade`, after it writes the pins that keep each launcher
+/// app from another archive's package of its name (`apt::kept_apps`). The
+/// real upgrade reads the same pins (`pins_option`).
+fn simulate_upgrade() -> Result<String, (Outcome, String)> {
+    let pins = pins_path();
+    let _ = std::fs::remove_file(&pins);
+    let opt = pins_option();
+    let argv = [
+        "apt-get",
+        "-s",
+        "-q",
+        "-o",
+        &opt,
+        "upgrade",
+        "--with-new-pkgs",
+    ];
+    let sim = run(&argv).map_err(|e| (Outcome::Error, e))?;
+    let insts = apt::simulate(&sim).0;
+    let kept = apt::kept_apps(&insts, launcher_app);
+    if kept.is_empty() {
+        return Ok(sim);
+    }
+    let names: Vec<&str> = kept.iter().map(|i| i.name.as_str()).collect();
+    eprintln!("gh0st update: keeping {}", names.join(" "));
+    std::fs::write(&pins, apt::pins(&kept))
+        .map_err(|e| (Outcome::Error, format!("{}: {e}", pins.display())))?;
+    run(&argv).map_err(|e| (Outcome::Error, e))
+}
+
+/// The engine's own apt preferences, in the run folder: apt reads a file
+/// that isn't there as none.
+fn pins_path() -> std::path::PathBuf {
+    gh0st_core::update::run_dir().join("apps.pref")
+}
+
+fn pins_option() -> String {
+    format!("Dir::Etc::Preferences={}", pins_path().display())
+}
+
+/// Whether `name` puts an app in the launcher's folder, as every Store app
+/// does. `$GH0ST_DPKG_INFO` stands in for dpkg's folder in tests.
+fn launcher_app(name: &str) -> bool {
+    let dir = std::env::var_os("GH0ST_DPKG_INFO").map_or_else(
+        || std::path::PathBuf::from("/var/lib/dpkg/info"),
+        std::path::PathBuf::from,
+    );
+    [format!("{name}.list"), format!("{name}:arm64.list")]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(dir.join(f)).ok())
+        .any(|t| {
+            t.lines().any(|l| {
+                l.starts_with("/usr/share/APPLaunch/applications/") && l.ends_with(".desktop")
+            })
+        })
 }
 
 /// What autoremove would take now, with what each frees. A simulation
@@ -623,11 +678,12 @@ fn install_steps(st: &mut State, rep: &mut Reporter) -> Result<(), (Outcome, Str
     // The list holds migration packages and their libraries too: only
     // apt knows which of them the upgrade itself brings.
     let extra = settle();
+    // Also writes the pins the upgrade reads.
+    let sim = simulate_upgrade()?;
     let count = if extra.is_empty() {
         st.packages.len() as u32
     } else {
-        run(&["apt-get", "-s", "-q", "upgrade", "--with-new-pkgs"])
-            .map_or(st.packages.len(), |sim| apt::simulate(&sim).0.len()) as u32
+        apt::simulate(&sim).0.len() as u32
     };
     let needs = st.needs();
     let total = st.download();
@@ -769,9 +825,12 @@ fn apt_get(rep: &mut Reporter, count: u32, total: u64, verb: &[&str]) -> (Option
     rep.p.m = count;
     rep.write(true);
     let mut dpkg = false;
+    let pins = pins_option();
     let mut args = vec![
         "-y",
         "-q",
+        "-o",
+        &pins,
         "-o",
         "APT::Status-Fd=3",
         "-o",

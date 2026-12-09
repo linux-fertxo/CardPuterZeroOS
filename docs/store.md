@@ -67,7 +67,9 @@ does.
   `loki`, is listed as a plain app. Before an install or Update all, the
   Store asks `apt-cache madison` about the names. If a system source has
   one, it asks "Replace Loki?" first: the install replaces the system
-  package, and a system update may put it back over the app. A Debian
+  package. A system update never puts it back over the app: the update
+  engine keeps an app in the launcher's folder where it is
+  (`updates.md`, Check). A Debian
   package installed under an app's name shows in the Store as that app,
   Installed.
 - **An app may use tools it doesn't ask for.** Apps are written on stock

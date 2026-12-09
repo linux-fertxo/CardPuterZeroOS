@@ -43,8 +43,8 @@ Description: One line about the app
   missing, Gh0st's Store refuses the install before it changes anything.
 - Don't use the name of a Debian package or a name starting with
   `gh0st`. The Store asks the user before an app replaces a Debian package
-  of its name, and a system update may later put that package back over
-  your app.
+  of its name. Gh0st's updates keep your app, but on stock firmware a
+  system update may put that package back over it.
 - Need a Python library that Debian lacks? Ship it inside your app folder
   (a vendored copy) and add that folder to `sys.path`. Don't run `pip` at
   install time.

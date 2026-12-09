@@ -13,15 +13,12 @@ your secrets and other apps. No account, no device ID.";
 /// Asked before installing apps named like a system package: what the
 /// install does to it. `names`: the Store apps' titles.
 pub fn shared(names: &[String]) -> (String, String) {
-    let line = "A system package has the same name. Installing replaces it, \
-and a system update may put it back over the app.";
+    let line = "A system package has the same name. Installing replaces it.";
     match names {
         [one] => (format!("Replace {one}?"), line.to_string()),
         _ => (
             format!("Replace {}?", names.join(", ")),
-            "System packages have the same names. Installing replaces them, \
-and a system update may put them back over the apps."
-                .to_string(),
+            "System packages have the same names. Installing replaces them.".to_string(),
         ),
     }
 }

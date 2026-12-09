@@ -28,7 +28,8 @@
   count moves while it installs, logs read without sudo, and Bluetooth
   stays off after a power off (thanks
   [@olliemaller](https://github.com/olliemaller)). Media plays damaged
-  songs, and Fn alone wakes a dark screen.
+  songs, and Fn alone wakes a dark screen. Updates no longer swap a Store
+  app, such as 2048, for a Debian package of the same name.
 
 ## v0.6.0 beta
 
