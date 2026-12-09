@@ -389,7 +389,7 @@ difference.
 
 ## Sound of a paused app
 
-Stock Music playing, then stopped with Fn+K, on Gh0st OS with the charger
+Stock Music playing, then paused from the switcher, on Gh0st OS with the charger
 in, so no current figures. Wakeups a second over 20 s of PipeWire's threads
 (its and pipewire-pulse's data loops, pipewire-pulse's main loop) and
 schedutil's `sugov` thread, which follow the screen less than the system

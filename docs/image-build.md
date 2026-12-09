@@ -153,7 +153,7 @@ A device flashed before them gets them from the migration
 Store apps. Media's helper links ffmpeg's libraries to decode, and Camera's
 for sound and playback. Debian's ffmpeg is a desktop build: its device
 library pulls OpenGL, so Mesa and LLVM, and its filters pull speech
-synthesis and recognition. That is 148 packages and 367 MB of the 929 MB
+synthesis and recognition. That is 148 packages and 367 MB of the 1248 MB
 installed.
 
 **Packages.**
@@ -331,9 +331,9 @@ SSH host keys made on first start is a device test.
 
 | | Stock M5 image | Gh0st OS release |
 |---|---|---|
-| Packages | 1699 | 516 |
-| Installed | 5.1 GB `/usr` | 943 MB |
-| Download | 14.8 GiB image | 228 MB `.img.xz` |
+| Packages | 1699 | 690 |
+| Installed | 5.1 GB `/usr` | 1248 MB |
+| Download | 14.8 GiB image | 291 MB `.img.xz` |
 | Enabled system services | 30+ and 9 timers | 7, one timer (the daily update check) |
 
 ## Known issues

@@ -125,3 +125,5 @@ Open an issue on GitHub and include:
 - An app that needs root fails, in its sandbox or out. If it closes at
   once, the screen points at Settings > Apps, where Isolation off gives
   it your whole home, but still not root.
+- A sandboxed GTK app can't move a file from your folders to the Trash.
+  Files can, and an app with Isolation off can too.
