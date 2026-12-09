@@ -67,6 +67,9 @@ pub struct Shared {
     classic_off: bool,
     /// Runs the root helper; off for tests and mockups.
     pub helpers: bool,
+    /// Where the app marks a radio it unblocked until it blocks it again
+    /// (`rfkill::borrowed_path`); None for tests and mockups.
+    pub bt_mark: Option<PathBuf>,
     /// What the USB cable plugs into: Alt sends Cmd to a Mac there too.
     pub usb_system: System,
     /// Blocks (true) or unblocks the radio; tests and mockups pass one
@@ -120,6 +123,7 @@ impl Shared {
             moves: Vec::new(),
             classic_off: false,
             helpers: true,
+            bt_mark: gh0st_core::rfkill::borrowed_path(),
             usb_system: System::Windows,
             radio: bluetooth_switch,
             radio_blocked: bluetooth_blocked,
@@ -295,6 +299,11 @@ impl Shared {
         // The state before the app touched it, not after a first try.
         if !self.radio_ours {
             self.radio_was_blocked = (self.radio_blocked)();
+            if self.radio_was_blocked
+                && let Some(mark) = &self.bt_mark
+            {
+                gh0st_core::rfkill::mark_borrowed(mark, true);
+            }
         }
         self.radio_ours = true;
         if (self.radio)(false).is_ok() {
@@ -310,15 +319,20 @@ impl Shared {
     /// needed only when the session may not write rfkill, runs to its end
     /// here.
     fn block_radio(&mut self) {
-        if (self.radio)(true).is_ok() || !self.helpers {
-            return;
+        let blocked = (self.radio)(true).is_ok()
+            || (self.helpers
+                && std::process::Command::new("pkexec")
+                    .args([HELPER, "rfkill", "bluetooth", "off"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success()));
+        // During a power off the helper is refused: the mark stays, and the
+        // session blocks the radio at the next boot.
+        if blocked && let Some(mark) = &self.bt_mark {
+            gh0st_core::rfkill::mark_borrowed(mark, false);
         }
-        let _ = std::process::Command::new("pkexec")
-            .args([HELPER, "rfkill", "bluetooth", "off"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
     }
 
     fn job(&mut self, job: Job, e: JobEvent, cx: &mut Cx) {
@@ -526,6 +540,7 @@ impl App {
         s.radio = |_| Ok(());
         s.radio_blocked = || false;
         s.helpers = false;
+        s.bt_mark = None;
         App {
             s,
             stack: vec![Box::new(Hosts::new())],
