@@ -90,8 +90,10 @@ both install from it.
    snapshot.debian.org timestamp and the two local repos. Recommends are
    off, and docs, man pages and translations never unpack. The customize
    hook leaves setup's marker where a user would be, runs `systemctl
-   preset-all` and removes per-device identity. The boot tree comes out as
-   its own tree.
+   preset-all` with a `disable *` of its own and removes per-device
+   identity. Only our presets' units start. The `disable *` stays out of
+   the image, so a package installed later is enabled as on Debian. The
+   boot tree comes out as its own tree.
 4. The FAT partition is made with `mkfs.vfat` and `mcopy`, the ext4 one with
    `mke2fs -d` from the tar, and the disk with `sfdisk` on a sparse file. No
    loop devices.

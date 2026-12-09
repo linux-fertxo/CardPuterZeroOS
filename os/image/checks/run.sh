@@ -85,10 +85,11 @@ fi
 list=$build/rootfs.list
 tar -tvf "$build/rootfs.tar" > "$list"
 if grep -q 'etc/ssh/ssh_host_' "$list"; then bad "SSH host keys in the image"; else ok "no SSH host keys"; fi
-if awk '$6 == "./etc/machine-id" && $3 != 0 {f = 1} END {exit !f}' "$list"; then
-    bad "machine-id is not empty"
-else
+# A missing machine-id makes the first boot preset every unit.
+if awk '$6 == "./etc/machine-id" && $3 == 0 {f = 1} END {exit !f}' "$list"; then
     ok "machine-id empty"
+else
+    bad "machine-id is missing or not empty"
 fi
 if grep -q 'var/lib/systemd/random-seed' "$list"; then bad "random seed in the image"; else ok "no random seed"; fi
 if grep -E 'var/lib/apt/lists/[^/]+_' "$list" | grep -q .; then bad "apt lists in the image"; else ok "no apt lists"; fi
