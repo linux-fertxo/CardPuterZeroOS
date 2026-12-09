@@ -175,6 +175,27 @@ issues are in the [tester notes](docs/beta.md).
 The brightness, volume, mute and screenshot keys work everywhere, over apps
 too.
 
+## 🔑 Third-party apps that need root
+
+No app gets root on Gh0st OS, so a third-party app that runs `sudo` fails.
+An app that needs root is poorly designed: report it to its developer.
+[skills/gh0st-app](skills/gh0st-app) shows them how to work without root.
+
+As a temporary fix, if you trust the app:
+
+1. In Settings > Apps > the app, turn **Isolation** off. It asks for your
+   password. Some apps work from here.
+2. If it still fails, it wants sudo without a password. In the Terminal:
+
+   ```sh
+   echo "$USER ALL=(ALL) NOPASSWD: ALL" > /tmp/nopasswd
+   sudo visudo -cf /tmp/nopasswd && sudo install -m 440 /tmp/nopasswd /etc/sudoers.d/nopasswd
+   ```
+
+> ⚠️ Every program outside a sandbox then gets root without a password:
+> each app with Isolation off, the Terminal and SSH. To undo it:
+> `sudo rm /etc/sudoers.d/nopasswd`.
+
 ## 🚧 Status
 
 **v0.7.0 is a beta.** It runs every day on our test device, but it can
