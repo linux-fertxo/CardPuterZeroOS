@@ -91,6 +91,16 @@ if awk '$6 == "./etc/machine-id" && $3 == 0 {f = 1} END {exit !f}' "$list"; then
 else
     bad "machine-id is missing or not empty"
 fi
+# The build's `disable *` stays out of the image: on the device it would
+# keep the service of every package installed later off.
+presets=$(awk '$6 ~ /^\.\/(usr\/lib|etc)\/systemd\/(system|user)-preset\/[^\/]+$/ {print $6}' "$list")
+if [ -z "$presets" ]; then
+    bad "no unit presets in the image"
+elif grep -qE '^[[:space:]]*disable[[:space:]]+\*[[:space:]]*$' < <(tar -xOf "$build/rootfs.tar" $presets); then
+    bad "a preset in the image disables every unit"
+else
+    ok "no preset disables every unit"
+fi
 if grep -q 'var/lib/systemd/random-seed' "$list"; then bad "random seed in the image"; else ok "no random seed"; fi
 if grep -E 'var/lib/apt/lists/[^/]+_' "$list" | grep -q .; then bad "apt lists in the image"; else ok "no apt lists"; fi
 if grep -q 'system-connections/.' "$list"; then bad "Wi-Fi profiles in the image"; else ok "no Wi-Fi profiles"; fi
