@@ -81,23 +81,19 @@ fn take_link() -> Option<Link> {
 /// turn off before the power went (`rfkill::borrowed_path`).
 fn undo_borrowed_bluetooth() {
     use gh0st_core::rfkill;
-    let (Some(mark), Some(boot)) = (rfkill::borrowed_path(), rfkill::boot_time()) else {
+    let (Some(mark), Some(boot)) = (rfkill::borrowed_path(), rfkill::boot_id()) else {
         return;
     };
-    if !rfkill::borrowed_before(&mark, boot) {
-        return;
-    }
-    let blocked = rfkill::set(rfkill::Radio::Bluetooth, true).is_ok()
-        || std::process::Command::new("pkexec")
-            .args(["/usr/libexec/gh0st-helper", "rfkill", "bluetooth", "off"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-    if blocked {
-        rfkill::mark_borrowed(false);
-    }
+    rfkill::undo_borrowed(&mark, &boot, || {
+        rfkill::set(rfkill::Radio::Bluetooth, true).is_ok()
+            || std::process::Command::new("pkexec")
+                .args(["/usr/libexec/gh0st-helper", "rfkill", "bluetooth", "off"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+    });
 }
 
 pub fn main(args: &[String]) -> i32 {

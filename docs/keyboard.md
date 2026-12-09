@@ -91,7 +91,9 @@ HID over GATT through BlueZ, on the system bus as the user. No root.
   never disconnects them.
 - Bluetooth turns on when the app needs it and off on exit if the app turned
   it on. A radio that was blocked is blocked again, so it stays off after a
-  reboot.
+  reboot. A power off or a flat battery can't save that block, so the app
+  leaves a mark until it blocks the radio, and the session blocks it at the
+  next boot. Turning Bluetooth on in Settings clears the mark.
 - Hosts see the battery level, sent on connect and when the app returns.
 
 ## USB

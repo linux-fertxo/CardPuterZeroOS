@@ -238,6 +238,10 @@ pub struct Settings {
     /// Blocks or unblocks a radio; tests pass one that never touches the
     /// host's.
     radios: fn(rfkill::Radio, bool) -> std::io::Result<()>,
+    /// An app's mark on Bluetooth it turned on (`rfkill::borrowed_path`).
+    /// The user turning it on clears it, so the session leaves it on after
+    /// a power off.
+    bt_mark: Option<PathBuf>,
     /// BlueZ, once joined; None when there is none.
     bt: Option<Bluez>,
     bt_watch: Option<Watch>,
@@ -271,6 +275,7 @@ impl Settings {
             finish_when_idle: false,
             net_again: false,
             radios: rfkill::set,
+            bt_mark: rfkill::borrowed_path(),
             bt: None,
             bt_watch: None,
             bt_scan: None,
@@ -287,6 +292,12 @@ impl Settings {
     /// Settings with its own radio switch, for tests.
     pub fn with_radios(mut self, f: fn(rfkill::Radio, bool) -> std::io::Result<()>) -> Settings {
         self.radios = f;
+        self
+    }
+
+    /// Settings with its own Bluetooth mark, for tests.
+    pub fn with_bt_mark(mut self, mark: Option<PathBuf>) -> Settings {
+        self.bt_mark = mark;
         self
     }
 
@@ -925,6 +936,9 @@ impl Settings {
                 self.bt_open(cx);
                 let on = self.state.bt_on;
                 self.state.bt_on = !on;
+                if !on && let Some(mark) = &self.bt_mark {
+                    rfkill::mark_borrowed(mark, false);
+                }
                 // Stock boots with the radio blocked. The session ACL
                 // usually allows the unblock; the helper covers the rest.
                 let blocked = !on && (self.radios)(rfkill::Radio::Bluetooth, false).is_err();
